@@ -8,11 +8,15 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
+  ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Theme } from '../../constants/theme';
+import { ENDPOINTS } from '../../config/config';
+import { apiRequest } from '../../config/api';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -20,12 +24,53 @@ export default function LoginScreen() {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
 
-  const handleSignIn = () => {
+  const navigateByRole = () => {
     if (role === 'user') {
       router.replace('/(user)/listings');
     } else {
       router.replace('/(executive)/dashboard');
+    }
+  };
+
+  const handleSignIn = async () => {
+    if (!identifier.trim() || !password.trim()) {
+      Alert.alert('Missing Details', 'Please enter your login ID/email and password.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await apiRequest(ENDPOINTS.LOGIN, {
+        method: 'POST',
+        body: {
+          role,
+          identifier: identifier.trim(),
+          email: identifier.trim(),
+          mobile: identifier.trim(),
+          password,
+        },
+      });
+
+      const isSuccess =
+        response?.status === 'success' ||
+        response?.success === true ||
+        Boolean(response?.user) ||
+        Boolean(response?.data);
+
+      if (isSuccess) {
+        navigateByRole();
+      } else {
+        Alert.alert('Sign In Failed', response?.message || 'Invalid credentials.');
+      }
+    } catch (error: any) {
+      Alert.alert(
+        'Connection Error',
+        error?.message || 'Could not reach the server. Check your API URL in config/config.ts.'
+      );
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -68,6 +113,7 @@ export default function LoginScreen() {
             <TouchableOpacity
               style={[styles.segmentPill, role === 'user' && styles.segmentPillActive]}
               onPress={() => setRole('user')}
+              disabled={loading}
             >
               <Ionicons
                 name="home-outline"
@@ -82,6 +128,7 @@ export default function LoginScreen() {
             <TouchableOpacity
               style={[styles.segmentPill, role === 'executive' && styles.segmentPillActive]}
               onPress={() => setRole('executive')}
+              disabled={loading}
             >
               <Ionicons
                 name="briefcase-outline"
@@ -112,12 +159,13 @@ export default function LoginScreen() {
                 value={identifier}
                 onChangeText={setIdentifier}
                 autoCapitalize="none"
+                editable={!loading}
               />
             </View>
 
             <View style={styles.labelRow}>
               <Text style={styles.label}>Password</Text>
-              <TouchableOpacity>
+              <TouchableOpacity disabled={loading}>
                 <Text style={styles.forgotLink}>Forgot Password?</Text>
               </TouchableOpacity>
             </View>
@@ -130,8 +178,9 @@ export default function LoginScreen() {
                 secureTextEntry={!showPassword}
                 value={password}
                 onChangeText={setPassword}
+                editable={!loading}
               />
-              <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
+              <TouchableOpacity onPress={() => setShowPassword(!showPassword)} disabled={loading}>
                 <Ionicons
                   name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                   size={18}
@@ -140,14 +189,24 @@ export default function LoginScreen() {
               </TouchableOpacity>
             </View>
 
-            <TouchableOpacity style={styles.primaryBtn} onPress={handleSignIn}>
-              <Text style={styles.primaryBtnText}>
-                {role === 'user' ? 'Sign In to User Panel' : 'Sign In to Executive Panel'}
-              </Text>
-              <Ionicons name="arrow-forward" size={18} color="#FFF" />
+            <TouchableOpacity
+              style={[styles.primaryBtn, loading && { opacity: 0.7 }]}
+              onPress={handleSignIn}
+              disabled={loading}
+            >
+              {loading ? (
+                <ActivityIndicator color="#FFF" />
+              ) : (
+                <>
+                  <Text style={styles.primaryBtnText}>
+                    {role === 'user' ? 'Sign In to User Panel' : 'Sign In to Executive Panel'}
+                  </Text>
+                  <Ionicons name="arrow-forward" size={18} color="#FFF" />
+                </>
+              )}
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.otpBtn} onPress={handleSignIn}>
+            <TouchableOpacity style={styles.otpBtn} onPress={navigateByRole} disabled={loading}>
               <Ionicons name="chatbubble-ellipses-outline" size={16} color="#FFF" />
               <Text style={styles.otpBtnText}>Quick Login via Mobile OTP</Text>
             </TouchableOpacity>
@@ -169,6 +228,7 @@ export default function LoginScreen() {
               onPress={() =>
                 router.push(role === 'user' ? '/(auth)/register' : '/(auth)/exec-kyc')
               }
+              disabled={loading}
             >
               <Text style={styles.registerPillText}>Register →</Text>
             </TouchableOpacity>
