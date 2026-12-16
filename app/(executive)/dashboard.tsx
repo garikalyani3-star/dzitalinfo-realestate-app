@@ -16,7 +16,7 @@ export default function ExecDashboard() {
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.statusCard}>
           <View>
-            <Text style={styles.execName}>Marcus Vance</Text>
+            <Text style={styles.execName}>dzitalinfo</Text>
             <Text style={styles.dutyText}>{onDuty ? '● Status: Online / On Field' : '○ Status: Offline'}</Text>
           </View>
           <Switch value={onDuty} onValueChange={setOnDuty} trackColor={{ true: Theme.colors.accent }} />
