@@ -14,8 +14,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { Header } from '../../components/layout/Header';
 import { Theme } from '../../constants/theme';
-// Me project lo unna API URL / endpoint import chesukondi (e.g. API_BASE_URL or PROPERTIES_API)
-import { API_BASE_URL } from '../../config/api';
+import { apiRequest } from '../../config/api';
+import { ENDPOINTS } from '../../config/config';
 
 export default function AddPropertyScreen() {
   const [step, setStep] = useState(1);
@@ -81,23 +81,30 @@ export default function AddPropertyScreen() {
         } as any);
       }
 
-      // Me PHP POST endpoint URL ikkada sarigga pettandi (e.g. `${API_BASE_URL}/properties.php`)
-      const response = await fetch(`${API_BASE_URL}/properties.php`, {
+      // Me POST PHP file name batti ENDPOINTS.PROPERTIES or ENDPOINTS.UPLOAD_PROPERTY vaadandi
+      const data = await apiRequest<any>(ENDPOINTS.PROPERTIES, {
         method: 'POST',
         body: formData,
       });
 
-      const data = await response.json();
-      if (response.ok && (data.status === true || data.success)) {
+      if (data?.status === true || data?.success) {
         Alert.alert('Success', 'Property submitted for Executive Verification!');
         setStep(1);
+        setListingType('');
+        setCategory('');
+        setCityLocality('');
+        setBhk('3 BHK');
+        setArea('');
+        setFurnishing('');
+        setPrice('');
+        setAmenities('');
         setImageUri(null);
         setImageFile(null);
       } else {
-        Alert.alert('Error', data.message || 'Failed to submit property.');
+        Alert.alert('Error', data?.message || 'Failed to submit property.');
       }
-    } catch (error) {
-      Alert.alert('Network Error', 'Could not reach the server.');
+    } catch (error: any) {
+      Alert.alert('Network Error', error?.message || 'Could not reach the server.');
     } finally {
       setSubmitting(false);
     }

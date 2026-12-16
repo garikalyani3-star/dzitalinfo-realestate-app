@@ -12,8 +12,9 @@ export function getUploadUrl(filename?: string | null): string {
   if (filename.startsWith('http://') || filename.startsWith('https://')) {
     return filename;
   }
+  const cleanBase = CONFIG.UPLOADS_BASE_URL.replace(/\/+$/, '');
   const cleanFile = filename.replace(/^\/+/, '');
-  return `${CONFIG.UPLOADS_BASE_URL}/${cleanFile}`;
+  return `${cleanBase}/${cleanFile}`;
 }
 
 export async function apiRequest<T = any>(
@@ -43,22 +44,18 @@ export async function apiRequest<T = any>(
   );
 
   try {
-    const response = await fetch(
-      `${CONFIG.API_BASE_URL}/${endpoint.replace(/^\/+/, '')}${queryString}`,
-      {
-        method,
-        signal: controller.signal,
-        headers: {
-          ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-          ...headers,
-        },
-        body: body
-          ? isFormData
-            ? body
-            : JSON.stringify(body)
-          : undefined,
-      }
-    );
+    const cleanBase = CONFIG.API_BASE_URL.replace(/\/+$/, '');
+    const cleanEndpoint = endpoint.replace(/^\/+/, '');
+
+    const response = await fetch(`${cleanBase}/${cleanEndpoint}${queryString}`, {
+      method,
+      signal: controller.signal,
+      headers: {
+        ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+        ...headers,
+      },
+      body: body ? (isFormData ? body : JSON.stringify(body)) : undefined,
+    });
 
     if (!response.ok) {
       throw new Error(`API request failed with status ${response.status}`);

@@ -1,6 +1,7 @@
 // Base configuration and PHP API endpoints for Dzitalinfo Real Estate App
 
 export const CONFIG = {
+  // Me real PHP API base URL ikkada pettandi (e.g. https://your-actual-domain.com/api)
   API_BASE_URL:
     process.env.EXPO_PUBLIC_API_URL || 'https://your-domain.com/api',
   UPLOADS_BASE_URL:
