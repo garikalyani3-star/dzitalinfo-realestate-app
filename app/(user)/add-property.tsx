@@ -1,12 +1,107 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Alert } from 'react-native';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  ScrollView,
+  Alert,
+  Image,
+  Platform,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as ImagePicker from 'expo-image-picker';
 import { Header } from '../../components/layout/Header';
 import { Theme } from '../../constants/theme';
+// Me project lo unna API URL / endpoint import chesukondi (e.g. API_BASE_URL or PROPERTIES_API)
+import { API_BASE_URL } from '../../config/api';
 
 export default function AddPropertyScreen() {
   const [step, setStep] = useState(1);
+  const [listingType, setListingType] = useState('');
+  const [category, setCategory] = useState('');
+  const [cityLocality, setCityLocality] = useState('');
   const [bhk, setBhk] = useState('3 BHK');
+  const [area, setArea] = useState('');
+  const [furnishing, setFurnishing] = useState('');
+  const [price, setPrice] = useState('');
+  const [amenities, setAmenities] = useState('');
+  const [imageUri, setImageUri] = useState<string | null>(null);
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const handlePickImage = async () => {
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Permission required', 'Please allow photo access to upload property image.');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets?.[0]) {
+        const asset = result.assets[0];
+        setImageUri(asset.uri);
+        if (Platform.OS === 'web' && (asset as any).file) {
+          setImageFile((asset as any).file);
+        }
+      }
+    } catch (err) {
+      Alert.alert('Error', 'Unable to open image picker.');
+    }
+  };
+
+  const handleSubmitProperty = async () => {
+    try {
+      setSubmitting(true);
+      const formData = new FormData();
+      formData.append('listing_type', listingType);
+      formData.append('category', category);
+      formData.append('location', cityLocality);
+      formData.append('bhk', bhk);
+      formData.append('area', area);
+      formData.append('furnishing', furnishing);
+      formData.append('price', price);
+      formData.append('amenities', amenities);
+
+      if (Platform.OS === 'web' && imageFile) {
+        formData.append('image1', imageFile, imageFile.name || 'property.jpg');
+      } else if (imageUri) {
+        const filename = imageUri.split('/').pop() || 'property.jpg';
+        formData.append('image1', {
+          uri: imageUri,
+          name: filename,
+          type: 'image/jpeg',
+        } as any);
+      }
+
+      // Me PHP POST endpoint URL ikkada sarigga pettandi (e.g. `${API_BASE_URL}/properties.php`)
+      const response = await fetch(`${API_BASE_URL}/properties.php`, {
+        method: 'POST',
+        body: formData,
+      });
+
+      const data = await response.json();
+      if (response.ok && (data.status === true || data.success)) {
+        Alert.alert('Success', 'Property submitted for Executive Verification!');
+        setStep(1);
+        setImageUri(null);
+        setImageFile(null);
+      } else {
+        Alert.alert('Error', data.message || 'Failed to submit property.');
+      }
+    } catch (error) {
+      Alert.alert('Network Error', 'Could not reach the server.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <SafeAreaView style={styles.container}>
@@ -21,11 +116,26 @@ export default function AddPropertyScreen() {
             <>
               <Text style={styles.stepTitle}>1. Basic Property Details</Text>
               <Text style={styles.label}>Listing Type (Sell / Rent)</Text>
-              <TextInput style={styles.input} placeholder="Sell" />
+              <TextInput
+                style={styles.input}
+                placeholder="Sell"
+                value={listingType}
+                onChangeText={setListingType}
+              />
               <Text style={styles.label}>Property Category</Text>
-              <TextInput style={styles.input} placeholder="Apartment / Villa / Plot" />
+              <TextInput
+                style={styles.input}
+                placeholder="Apartment / Villa / Plot"
+                value={category}
+                onChangeText={setCategory}
+              />
               <Text style={styles.label}>City & Locality</Text>
-              <TextInput style={styles.input} placeholder="e.g. Vizianagaram / Vizag" />
+              <TextInput
+                style={styles.input}
+                placeholder="e.g. Vizianagaram / Vizag"
+                value={cityLocality}
+                onChangeText={setCityLocality}
+              />
             </>
           )}
 
@@ -40,14 +150,27 @@ export default function AddPropertyScreen() {
                     style={[styles.chip, bhk === item && styles.activeChip]}
                     onPress={() => setBhk(item)}
                   >
-                    <Text style={{ color: bhk === item ? '#FFF' : Theme.colors.text, fontWeight: '600' }}>{item}</Text>
+                    <Text style={{ color: bhk === item ? '#FFF' : Theme.colors.text, fontWeight: '600' }}>
+                      {item}
+                    </Text>
                   </TouchableOpacity>
                 ))}
               </View>
               <Text style={styles.label}>Built-up Area (sq.ft)</Text>
-              <TextInput style={styles.input} placeholder="1550" keyboardType="numeric" />
+              <TextInput
+                style={styles.input}
+                placeholder="1550"
+                keyboardType="numeric"
+                value={area}
+                onChangeText={setArea}
+              />
               <Text style={styles.label}>Furnishing Status</Text>
-              <TextInput style={styles.input} placeholder="Semi-Furnished" />
+              <TextInput
+                style={styles.input}
+                placeholder="Semi-Furnished"
+                value={furnishing}
+                onChangeText={setFurnishing}
+              />
             </>
           )}
 
@@ -55,17 +178,34 @@ export default function AddPropertyScreen() {
             <>
               <Text style={styles.stepTitle}>3. Pricing & Amenities</Text>
               <Text style={styles.label}>Expected Price (₹)</Text>
-              <TextInput style={styles.input} placeholder="75,00,000" keyboardType="numeric" />
+              <TextInput
+                style={styles.input}
+                placeholder="75,00,000"
+                keyboardType="numeric"
+                value={price}
+                onChangeText={setPrice}
+              />
               <Text style={styles.label}>Amenities</Text>
-              <TextInput style={styles.input} placeholder="Parking, Lift, Power Backup, Security" />
+              <TextInput
+                style={styles.input}
+                placeholder="Parking, Lift, Power Backup, Security"
+                value={amenities}
+                onChangeText={setAmenities}
+              />
             </>
           )}
 
           {step === 4 && (
             <>
               <Text style={styles.stepTitle}>4. Photos & Submit</Text>
-              <TouchableOpacity style={styles.uploadBox}>
-                <Text style={{ color: Theme.colors.primary, fontWeight: '700' }}>+ Tap to Upload Property Photos</Text>
+              <TouchableOpacity style={styles.uploadBox} onPress={handlePickImage}>
+                {imageUri ? (
+                  <Image source={{ uri: imageUri }} style={styles.previewImage} resizeMode="cover" />
+                ) : (
+                  <Text style={{ color: Theme.colors.primary, fontWeight: '700' }}>
+                    + Tap to Upload Property Photos
+                  </Text>
+                )}
               </TouchableOpacity>
             </>
           )}
@@ -78,9 +218,12 @@ export default function AddPropertyScreen() {
             )}
             <TouchableOpacity
               style={styles.nextBtn}
-              onPress={() => (step < 4 ? setStep(step + 1) : Alert.alert('Success', 'Property submitted for Executive Verification!'))}
+              disabled={submitting}
+              onPress={() => (step < 4 ? setStep(step + 1) : handleSubmitProperty())}
             >
-              <Text style={{ color: '#FFF', fontWeight: '700' }}>{step < 4 ? 'Next Step →' : 'Submit Property'}</Text>
+              <Text style={{ color: '#FFF', fontWeight: '700' }}>
+                {step < 4 ? 'Next Step →' : submitting ? 'Submitting...' : 'Submit Property'}
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -97,11 +240,30 @@ const styles = StyleSheet.create({
   card: { backgroundColor: '#FFF', borderRadius: 16, padding: 20, ...Theme.shadow },
   stepTitle: { fontSize: 18, fontWeight: '800', color: Theme.colors.text, marginBottom: 16 },
   label: { fontSize: 12, fontWeight: '700', color: Theme.colors.text, marginBottom: 6 },
-  input: { backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: Theme.colors.border, borderRadius: 10, padding: 12, marginBottom: 14 },
+  input: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 14,
+  },
   chipRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
   chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, backgroundColor: '#F1F5F9' },
   activeChip: { backgroundColor: Theme.colors.primary },
-  uploadBox: { height: 120, borderWidth: 2, borderStyle: 'dashed', borderColor: Theme.colors.primary, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginBottom: 16, backgroundColor: Theme.colors.primaryLight },
+  uploadBox: {
+    height: 150,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: Theme.colors.primary,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+    backgroundColor: Theme.colors.primaryLight,
+    overflow: 'hidden',
+  },
+  previewImage: { width: '100%', height: '100%' },
   navRow: { flexDirection: 'row', gap: 10, marginTop: 10 },
   backBtn: { flex: 1, padding: 14, borderRadius: 10, backgroundColor: '#E2E8F0', alignItems: 'center' },
   nextBtn: { flex: 2, padding: 14, borderRadius: 10, backgroundColor: Theme.colors.primary, alignItems: 'center' },
