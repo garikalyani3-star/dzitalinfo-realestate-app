@@ -16,19 +16,29 @@ import { Theme } from '../../constants/theme';
 import { apiRequest, getUploadUrl } from '../../config/api';
 import { ENDPOINTS } from '../../config/config';
 
-interface PropertyItem {
-  id: string | number;
-  title?: string;
-  category?: string;
-  loc?: string;
-  location?: string;
-  price?: string | number;
-  specs?: string;
-  bhk?: string;
-  area?: string | number;
-  tag?: string;
-  status?: string;
+export interface PropertyItem {
+  id: number | string;
+  category?: string | null;
+  title?: string | null;
+  location?: string | null;
+  price?: string | number | null;
+  area?: string | null;
+  nearby_location?: string | null;
+  shortDesc?: string | null;
+  fullDesc?: string | null;
+  amenities?: string | null;
   image1?: string | null;
+  image2?: string | null;
+  image3?: string | null;
+  created_at?: string | null;
+  units_of_measure?: string | null;
+  total_units?: string | number | null;
+  per_unit_value?: string | number | null;
+  jr_exe_commission?: string | number | null;
+  sr_exe_commission?: string | number | null;
+  team_lead_commission?: string | number | null;
+  sr_team_lead_commission?: string | number | null;
+  company_team_lead_commission?: string | number | null;
 }
 
 export default function ListingsScreen() {
@@ -42,16 +52,13 @@ export default function ListingsScreen() {
     try {
       setLoading(true);
       setErrorMsg(null);
-      // Me GET PHP file name batti ENDPOINTS.PROPERTIES or ENDPOINTS.GET_PROPERTIES vaadandi
+
       const json = await apiRequest<any>(ENDPOINTS.PROPERTIES);
 
-      if (json?.status === true || json?.success) {
-        const list = Array.isArray(json.data)
-          ? json.data
-          : Array.isArray(json.properties)
-          ? json.properties
-          : [];
-        setProperties(list);
+      if (json?.status === true && Array.isArray(json.data)) {
+        setProperties(json.data);
+      } else if (Array.isArray(json?.data)) {
+        setProperties(json.data);
       } else {
         setErrorMsg(json?.message || 'Failed to load properties.');
       }
@@ -68,46 +75,54 @@ export default function ListingsScreen() {
 
   const filteredProperties = useMemo(() => {
     return properties.filter((item) => {
-      const title = (item.title || item.category || '').toLowerCase();
-      const loc = (item.loc || item.location || '').toLowerCase();
-      const bhkText = (item.bhk || item.specs || '').toLowerCase();
-      const tagText = (item.tag || item.status || '').toLowerCase();
+      const title = (item.title || '').toLowerCase();
+      const category = (item.category || '').toLowerCase();
+      const location = (item.location || '').toLowerCase();
+      const area = (item.area || '').toLowerCase();
+      const amenities = (item.amenities || '').toLowerCase();
       const q = search.trim().toLowerCase();
 
       const matchesSearch =
-        !q || title.includes(q) || loc.includes(q) || bhkText.includes(q);
+        !q ||
+        title.includes(q) ||
+        category.includes(q) ||
+        location.includes(q) ||
+        area.includes(q) ||
+        amenities.includes(q);
 
       if (!matchesSearch) return false;
       if (filter === 'All') return true;
-      if (filter === '2 BHK') return bhkText.includes('2 bhk');
-      if (filter === '3 BHK') return bhkText.includes('3 bhk');
-      if (filter === 'Villa') return title.includes('villa') || bhkText.includes('villa');
-      if (filter === 'Verified') return tagText.includes('verified');
+      if (filter === 'Plots') return category.includes('plot');
+      if (filter === 'Srikakulam') return location.includes('srikakulam');
+      if (filter === 'Vishakapatnam')
+        return location.includes('vishakapatnam') || location.includes('visakhapatnam');
       return true;
     });
   }, [properties, search, filter]);
 
   return (
     <SafeAreaView style={styles.container}>
-      <Header title="Property Listings" subtitle="Browse Verified Homes" />
+      <Header title="Property Listings" subtitle="Browse Verified Properties" />
       <View style={styles.searchBox}>
         <Ionicons name="search" size={18} color="#64748B" />
         <TextInput
           style={styles.searchInput}
-          placeholder="Search locality, BHK, or project..."
+          placeholder="Search title, locality, city, or amenities..."
           value={search}
           onChangeText={setSearch}
         />
       </View>
 
       <View style={styles.chipRow}>
-        {['All', '2 BHK', '3 BHK', 'Villa', 'Verified'].map((chip) => (
+        {['All', 'Plots', 'Srikakulam', 'Vishakapatnam'].map((chip) => (
           <TouchableOpacity
             key={chip}
             style={[styles.chip, filter === chip && styles.activeChip]}
             onPress={() => setFilter(chip)}
           >
-            <Text style={[styles.chipText, filter === chip && styles.activeChipText]}>{chip}</Text>
+            <Text style={[styles.chipText, filter === chip && styles.activeChipText]}>
+              {chip}
+            </Text>
           </TouchableOpacity>
         ))}
       </View>
@@ -134,14 +149,26 @@ export default function ListingsScreen() {
             </View>
           }
           renderItem={({ item }) => {
-            const imageUrl = getUploadUrl(item.image1);
-            const displayTitle = item.title || item.category || 'Property Listing';
-            const displayLoc = item.loc || item.location || 'Location not specified';
-            const displaySpecs =
-              item.specs ||
-              [item.bhk, item.area ? `${item.area} sq.ft` : null].filter(Boolean).join(' • ') ||
-              'Details available';
-            const displayTag = item.tag || item.status || 'Listed';
+            const rawImage = item.image1 ? item.image1.replace(/\\/g, '/') : '';
+            const imageUrl = getUploadUrl(rawImage);
+            const displayTitle = item.title || 'Property Listing';
+            const displayCategory = item.category || 'General';
+            const displayLocation = [item.area, item.location]
+              .filter(Boolean)
+              .join(', ');
+            const displayPrice =
+              item.price !== undefined && item.price !== null && item.price !== ''
+                ? `₹${item.price}`
+                : 'Price on Request';
+
+            const unitsSummary = [
+              item.total_units ? `${item.total_units} ${item.units_of_measure || ''}`.trim() : null,
+              item.per_unit_value ? `₹${item.per_unit_value}/${item.units_of_measure || 'unit'}` : null,
+            ]
+              .filter(Boolean)
+              .join(' • ');
+
+            const descText = item.shortDesc || item.fullDesc || '';
 
             return (
               <View style={styles.card}>
@@ -156,20 +183,39 @@ export default function ListingsScreen() {
                     <Ionicons name="image-outline" size={36} color="#94A3B8" />
                   )}
                   <View style={styles.badge}>
-                    <Ionicons name="checkmark-circle" size={14} color="#FFF" />
-                    <Text style={styles.badgeText}>{displayTag}</Text>
+                    <Ionicons name="layers-outline" size={13} color="#FFF" />
+                    <Text style={styles.badgeText}>{displayCategory}</Text>
                   </View>
                 </View>
+
                 <View style={styles.cardBody}>
                   <View style={styles.rowBetween}>
-                    <Text style={styles.price}>{item.price ?? 'Price on Request'}</Text>
+                    <Text style={styles.price}>{displayPrice}</Text>
                     <Ionicons name="heart-outline" size={22} color={Theme.colors.textMuted} />
                   </View>
+
                   <Text style={styles.title}>{displayTitle}</Text>
-                  <Text style={styles.loc}>
-                    <Ionicons name="location-outline" size={13} /> {displayLoc}
-                  </Text>
-                  <Text style={styles.specs}>{displaySpecs}</Text>
+
+                  {displayLocation ? (
+                    <Text style={styles.loc}>
+                      <Ionicons name="location-outline" size={13} /> {displayLocation}
+                    </Text>
+                  ) : null}
+
+                  {unitsSummary ? (
+                    <Text style={styles.specs}>{unitsSummary}</Text>
+                  ) : null}
+
+                  {item.amenities ? (
+                    <Text style={styles.metaLine}>Amenities: {item.amenities}</Text>
+                  ) : null}
+
+                  {descText ? (
+                    <Text style={styles.metaLine} numberOfLines={2}>
+                      Notes: {descText}
+                    </Text>
+                  ) : null}
+
                   <View style={styles.btnRow}>
                     <TouchableOpacity style={styles.outlineBtn}>
                       <Text style={styles.outlineBtnText}>Schedule Visit</Text>
@@ -202,7 +248,7 @@ const styles = StyleSheet.create({
     borderColor: Theme.colors.border,
   },
   searchInput: { flex: 1, paddingVertical: 12, marginLeft: 8, fontSize: 14 },
-  chipRow: { flexDirection: 'row', paddingHorizontal: 16, gap: 8, marginBottom: 6 },
+  chipRow: { flexDirection: 'row', paddingHorizontal: 16, gap: 8, marginBottom: 6, flexWrap: 'wrap' },
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -258,6 +304,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
     padding: 6,
     borderRadius: 6,
+  },
+  metaLine: {
+    fontSize: 12,
+    color: Theme.colors.textMuted,
+    marginTop: 6,
   },
   btnRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
   outlineBtn: {

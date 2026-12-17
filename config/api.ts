@@ -36,6 +36,7 @@ export async function apiRequest<T = any>(
       : '';
 
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+  const hasJsonBody = Boolean(body) && !isFormData;
 
   const controller = new AbortController();
   const timeoutId = setTimeout(
@@ -47,13 +48,15 @@ export async function apiRequest<T = any>(
     const cleanBase = CONFIG.API_BASE_URL.replace(/\/+$/, '');
     const cleanEndpoint = endpoint.replace(/^\/+/, '');
 
+    const requestHeaders: Record<string, string> = {
+      ...(hasJsonBody ? { 'Content-Type': 'application/json' } : {}),
+      ...headers,
+    };
+
     const response = await fetch(`${cleanBase}/${cleanEndpoint}${queryString}`, {
       method,
       signal: controller.signal,
-      headers: {
-        ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-        ...headers,
-      },
+      headers: requestHeaders,
       body: body ? (isFormData ? body : JSON.stringify(body)) : undefined,
     });
 

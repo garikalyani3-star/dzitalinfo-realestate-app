@@ -1,19 +1,73 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useRouter, usePathname } from 'expo-router';
 import { Theme } from '../../constants/theme';
 import { useMenu } from './MenuContext';
+
+const LOGGED_IN_USER_KEY = 'loggedInUser';
+
+const readLoggedInUsername = (): string => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(LOGGED_IN_USER_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.username) {
+          return String(parsed.username).trim();
+        }
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+
+  const globalUser = (globalThis as any).__LOGGED_IN_USER__;
+  if (globalUser?.username) {
+    return String(globalUser.username).trim();
+  }
+
+  return '';
+};
+
+const clearLoggedInUsername = (): void => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(LOGGED_IN_USER_KEY);
+    }
+  } catch {
+    // Ignore storage remove errors
+  }
+
+  try {
+    delete (globalThis as any).__LOGGED_IN_USER__;
+  } catch {
+    // Ignore
+  }
+};
 
 export function Header({ title, subtitle }: { title: string; subtitle?: string }) {
   const { openMenu } = useMenu();
   const router = useRouter();
+  const pathname = usePathname();
+  const [loggedInUser, setLoggedInUser] = useState<string>('');
+
+  useEffect(() => {
+    setLoggedInUser(readLoggedInUsername());
+  }, [pathname]);
+
+  const handleLogout = () => {
+    clearLoggedInUsername();
+    setLoggedInUser('');
+    router.replace('/(auth)/login');
+  };
 
   return (
     <View style={styles.header}>
       <TouchableOpacity style={styles.iconBtn} onPress={openMenu}>
         <Ionicons name="menu-outline" size={24} color={Theme.colors.darkText} />
       </TouchableOpacity>
+
       <View style={styles.center}>
         <Text style={styles.title}>{title}</Text>
         {subtitle ? (
@@ -23,12 +77,18 @@ export function Header({ title, subtitle }: { title: string; subtitle?: string }
           </View>
         ) : null}
       </View>
-      <TouchableOpacity
-        style={styles.logoutBtn}
-        onPress={() => router.replace('/(auth)/login')}
-      >
-        <Ionicons name="log-out-outline" size={20} color="#DC2626" />
-      </TouchableOpacity>
+
+      <View style={styles.rightGroup}>
+        {loggedInUser ? (
+          <View style={styles.userBadge}>
+            <Text style={styles.userBadgeText}>{loggedInUser}</Text>
+          </View>
+        ) : null}
+
+        <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
+          <Ionicons name="log-out-outline" size={20} color="#DC2626" />
+        </TouchableOpacity>
+      </View>
     </View>
   );
 }
@@ -51,6 +111,25 @@ const styles = StyleSheet.create({
     backgroundColor: Theme.colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  rightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  userBadge: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+  },
+  userBadgeText: {
+    color: '#1D4ED8',
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'capitalize',
   },
   logoutBtn: {
     width: 38,

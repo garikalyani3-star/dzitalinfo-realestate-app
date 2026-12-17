@@ -12,10 +12,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import { Header } from '../../components/layout/Header';
-import { Theme } from '../../constants/theme';
-import { apiRequest } from '../../config/api';
-import { ENDPOINTS } from '../../config/config';
+import { Header } from '../components/layout/Header';
+import { Theme } from '../constants/theme';
+import { apiRequest } from '../config/api';
+import { ENDPOINTS } from '../config/config';
 
 export default function AddPropertyScreen() {
   const [step, setStep] = useState(1);
