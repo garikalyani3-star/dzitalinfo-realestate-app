@@ -1,21 +1,61 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, Modal, ScrollView, StyleSheet, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Theme } from '../../constants/theme';
 import { useMenu } from './MenuContext';
 
+const getLoggedInRole = (): string => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem('loggedInUser');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return String(parsed?.role || '').trim().toLowerCase();
+      }
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  return String((globalThis as any).__LOGGED_IN_USER__?.role || '').trim().toLowerCase();
+};
+
 export function Sidebar() {
   const router = useRouter();
   const { isOpen, closeMenu } = useMenu();
   const [masterOpen, setMasterOpen] = useState(true);
+  const [role, setRole] = useState<string>(() => getLoggedInRole());
 
-  const nav = (path: any) => {
+  useEffect(() => {
+    setRole(getLoggedInRole());
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncRole = () => setRole(getLoggedInRole());
+    window.addEventListener('storage', syncRole);
+    return () => window.removeEventListener('storage', syncRole);
+  }, []);
+
+  const isAdmin = role === 'admin' || getLoggedInRole() === 'admin';
+
+  const nav = (path: string) => {
     closeMenu();
-    router.push(path);
+    requestAnimationFrame(() => {
+      router.replace(path as any);
+    });
   };
 
   const handleLogout = () => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem('loggedInUser');
+      }
+      delete (globalThis as any).__LOGGED_IN_USER__;
+    } catch {
+      // Ignore storage error
+    }
+    setRole('');
     closeMenu();
     router.replace('/(auth)/login');
   };
@@ -25,7 +65,6 @@ export function Sidebar() {
       <View style={styles.overlay}>
         <View style={styles.drawer}>
           <ScrollView contentContainerStyle={styles.scrollBody}>
-            {/* Bright Brand Header */}
             <View style={styles.brand}>
               <View style={styles.logoBox}>
                 <Ionicons name="business" size={22} color="#FFF" />
@@ -51,7 +90,11 @@ export function Sidebar() {
                 <Ionicons name="folder-open-outline" size={18} color="#D97706" />
               </View>
               <Text style={styles.itemText}>Master</Text>
-              <Ionicons name={masterOpen ? 'chevron-up' : 'chevron-down'} size={18} color={Theme.colors.textMuted} />
+              <Ionicons
+                name={masterOpen ? 'chevron-up' : 'chevron-down'}
+                size={18}
+                color={Theme.colors.textMuted}
+              />
             </TouchableOpacity>
 
             {masterOpen && (
@@ -59,6 +102,11 @@ export function Sidebar() {
                 <TouchableOpacity style={styles.subItem} onPress={() => nav('/(auth)/register')}>
                   <Text style={styles.subText}>• User Registration</Text>
                 </TouchableOpacity>
+                {isAdmin && (
+                  <TouchableOpacity style={styles.subItem} onPress={() => nav('/(user)/users')}>
+                    <Text style={styles.subText}>• Users</Text>
+                  </TouchableOpacity>
+                )}
                 <TouchableOpacity style={styles.subItem} onPress={() => nav('/(auth)/exec-kyc')}>
                   <Text style={styles.subText}>• Executive KYC Setup</Text>
                 </TouchableOpacity>
@@ -70,13 +118,19 @@ export function Sidebar() {
               <View style={[styles.iconWrap, { backgroundColor: Theme.colors.accentLight }]}>
                 <Ionicons name="search-outline" size={18} color={Theme.colors.accent} />
               </View>
-              <Text style={styles.itemText}>Property Listings</Text>
+              <Text style={styles.itemText}>My Leads</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.item} onPress={() => nav('/(user)/add-property')}>
               <View style={[styles.iconWrap, { backgroundColor: Theme.colors.accentLight }]}>
                 <Ionicons name="add-circle-outline" size={18} color={Theme.colors.accent} />
               </View>
-              <Text style={styles.itemText}>Add Property</Text>
+              <Text style={styles.itemText}>My Property</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.item} onPress={() => nav('/(user)/search-property')}>
+              <View style={[styles.iconWrap, { backgroundColor: Theme.colors.accentLight }]}>
+                <Ionicons name="search-outline" size={18} color={Theme.colors.accent} />
+              </View>
+              <Text style={styles.itemText}>Search Property</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.item} onPress={() => nav('/(user)/profile')}>
               <View style={[styles.iconWrap, { backgroundColor: Theme.colors.accentLight }]}>
@@ -106,7 +160,6 @@ export function Sidebar() {
             </TouchableOpacity>
           </ScrollView>
 
-          {/* Pinned Logout Footer */}
           <View style={styles.logoutSection}>
             <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
               <Ionicons name="log-out-outline" size={20} color="#DC2626" />
@@ -161,10 +214,25 @@ const styles = StyleSheet.create({
   item: { flexDirection: 'row', alignItems: 'center', paddingVertical: 11, paddingHorizontal: 18, gap: 12 },
   iconWrap: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   itemText: { color: Theme.colors.darkText, fontSize: 14, fontWeight: '600', flex: 1 },
-  subMenu: { paddingLeft: 62, backgroundColor: '#F8FAFC', paddingVertical: 4, borderTopWidth: 1, borderBottomWidth: 1, borderColor: '#F1F5F9' },
+  subMenu: {
+    paddingLeft: 62,
+    backgroundColor: '#F8FAFC',
+    paddingVertical: 4,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: '#F1F5F9',
+  },
   subItem: { paddingVertical: 8 },
   subText: { color: Theme.colors.textMuted, fontSize: 13, fontWeight: '600' },
-  sectionLabel: { color: '#94A3B8', fontSize: 11, fontWeight: '800', marginTop: 18, marginBottom: 6, marginLeft: 18, letterSpacing: 1 },
+  sectionLabel: {
+    color: '#94A3B8',
+    fontSize: 11,
+    fontWeight: '800',
+    marginTop: 18,
+    marginBottom: 6,
+    marginLeft: 18,
+    letterSpacing: 1,
+  },
   logoutSection: {
     padding: 16,
     borderTopWidth: 1,

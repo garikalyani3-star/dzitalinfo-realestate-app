@@ -20,10 +20,22 @@ export default function UserTabs() {
         }}
       />
       <Tabs.Screen
+        name="search-property"
+        options={{
+          href: null, // Bottom tab bar lo hide chestundi; Sidebar nundi open avtundi
+        }}
+      />
+      <Tabs.Screen
         name="profile"
         options={{
           title: 'Profile',
           tabBarIcon: ({ color, size }) => <Ionicons name="person-outline" size={size} color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="users"
+        options={{
+          href: null,
         }}
       />
     </Tabs>

@@ -39,8 +39,22 @@ export interface PropertyItem {
   team_lead_commission?: string | number | null;
   sr_team_lead_commission?: string | number | null;
   company_team_lead_commission?: string | number | null;
+   uploaded_by?: string | null;
 }
-
+const getLoggedInUsername = (): string => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem('loggedInUser');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.username) return String(parsed.username).trim().toLowerCase();
+      }
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  return String((globalThis as any).__LOGGED_IN_USER__?.username || '').trim().toLowerCase();
+};
 export default function ListingsScreen() {
   const [properties, setProperties] = useState<PropertyItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -73,14 +87,18 @@ export default function ListingsScreen() {
     fetchProperties();
   }, []);
 
-  const filteredProperties = useMemo(() => {
+    const filteredProperties = useMemo(() => {
+    const me = getLoggedInUsername();
+    const q = search.trim().toLowerCase();
+
     return properties.filter((item) => {
+      if (String(item.uploaded_by || '').trim().toLowerCase() !== me) return false;
+
       const title = (item.title || '').toLowerCase();
       const category = (item.category || '').toLowerCase();
       const location = (item.location || '').toLowerCase();
       const area = (item.area || '').toLowerCase();
       const amenities = (item.amenities || '').toLowerCase();
-      const q = search.trim().toLowerCase();
 
       const matchesSearch =
         !q ||
@@ -102,7 +120,7 @@ export default function ListingsScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <Header title="Property Listings" subtitle="Browse Verified Properties" />
+      <Header title="My Leads" subtitle="Properties uploaded by you" />
       <View style={styles.searchBox}>
         <Ionicons name="search" size={18} color="#64748B" />
         <TextInput
@@ -145,7 +163,7 @@ export default function ListingsScreen() {
           contentContainerStyle={{ padding: 16, gap: 14 }}
           ListEmptyComponent={
             <View style={styles.centerState}>
-              <Text style={styles.emptyText}>No properties found.</Text>
+              <Text style={styles.emptyText}>No leads found.</Text>
             </View>
           }
           renderItem={({ item }) => {

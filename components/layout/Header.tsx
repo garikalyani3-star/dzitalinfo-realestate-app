@@ -30,6 +30,21 @@ const readLoggedInUsername = (): string => {
   return '';
 };
 
+const readLoggedInRole = (): string => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(LOGGED_IN_USER_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.role) return String(parsed.role).trim();
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return String((globalThis as any).__LOGGED_IN_USER__?.role || '').trim();
+};
+
 const clearLoggedInUsername = (): void => {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
@@ -51,14 +66,17 @@ export function Header({ title, subtitle }: { title: string; subtitle?: string }
   const router = useRouter();
   const pathname = usePathname();
   const [loggedInUser, setLoggedInUser] = useState<string>('');
+  const [loggedInRole, setLoggedInRole] = useState<string>('');
 
   useEffect(() => {
     setLoggedInUser(readLoggedInUsername());
+    setLoggedInRole(readLoggedInRole());
   }, [pathname]);
 
   const handleLogout = () => {
     clearLoggedInUsername();
     setLoggedInUser('');
+    setLoggedInRole('');
     router.replace('/(auth)/login');
   };
 
@@ -81,7 +99,10 @@ export function Header({ title, subtitle }: { title: string; subtitle?: string }
       <View style={styles.rightGroup}>
         {loggedInUser ? (
           <View style={styles.userBadge}>
-            <Text style={styles.userBadgeText}>{loggedInUser}</Text>
+            <Text style={styles.userBadgeText}>
+              {loggedInUser}
+              {loggedInRole ? ` (${loggedInRole})` : ''}
+            </Text>
           </View>
         ) : null}
 

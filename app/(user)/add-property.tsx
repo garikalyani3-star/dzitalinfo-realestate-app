@@ -10,6 +10,7 @@ import {
   Image,
   Platform,
   ActivityIndicator,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
@@ -102,6 +103,7 @@ export default function AddPropertyScreen() {
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
+    const [showForm, setShowForm] = useState(false);
 
   const [uploadedData, setUploadedData] = useState<UploadedPropertyRecord[]>([]);
   const [loadingData, setLoadingData] = useState<boolean>(true);
@@ -150,7 +152,13 @@ export default function AddPropertyScreen() {
           lastMessage = toSafeText(propRes.message);
         }
       }
-
+             const me = getActiveUploader().username.trim().toLowerCase();
+      list = list.filter(
+        (p) =>
+          String(p.uploaded_by || p.created_by || p.user_name || '')
+            .trim()
+            .toLowerCase() === me
+      );
       if (list.length > 0) {
         setUploadedData(list);
       } else if (lastMessage) {
@@ -262,6 +270,7 @@ export default function AddPropertyScreen() {
       if (data?.status === true || data?.success) {
         Alert.alert('Success', toSafeText(data?.message, 'Property uploaded successfully!'));
         resetForm();
+        setShowForm(false);
         await fetchUploadedPropertyData();
       } else {
         Alert.alert('Error', toSafeText(data?.message, 'Failed to upload property.'));
@@ -276,159 +285,18 @@ export default function AddPropertyScreen() {
     }
   };
 
-  return (
+   return (
     <SafeAreaView style={styles.container}>
-      <Header title="Upload Property" subtitle="Add New Property Listing" />
+      <Header title="My Properties" subtitle="Add & manage your properties" />
 
       <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.card}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.sectionHeading}>Property Images</Text>
-            <TouchableOpacity style={styles.addImageBtn} onPress={handlePickImage}>
-              <Text style={styles.addImageBtnText}>
-                {imageUri ? 'Change Image' : '+ Add Image'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          <TouchableOpacity style={styles.filePickerBox} onPress={handlePickImage}>
-            <View style={styles.chooseFileBadge}>
-              <Text style={styles.chooseFileText}>Choose File</Text>
-            </View>
-            <Text style={styles.fileNameText} numberOfLines={1}>
-              {imageUri ? toSafeText(imageUri.split('/').pop(), 'Selected image') : 'No file chosen'}
-            </Text>
-          </TouchableOpacity>
-
-          {imageUri ? (
-            <Image source={{ uri: imageUri }} style={styles.previewImage} resizeMode="cover" />
-          ) : null}
-
-          <View style={styles.twoColRow}>
-            <View style={styles.col}>
-              <Text style={styles.label}>Property Type</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Select Type (e.g. Plot, Villa)"
-                value={propertyType}
-                onChangeText={setPropertyType}
-              />
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.typeChips}
-              >
-                {PROPERTY_TYPES.map((typeOption) => {
-                  const selected = propertyType.toLowerCase() === typeOption.toLowerCase();
-                  return (
-                    <TouchableOpacity
-                      key={typeOption}
-                      style={[styles.typeChip, selected && styles.typeChipActive]}
-                      onPress={() => setPropertyType(typeOption)}
-                    >
-                      <Text style={[styles.typeChipText, selected && styles.typeChipTextActive]}>
-                        {typeOption}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            </View>
-
-            <View style={styles.col}>
-              <Text style={styles.label}>Price (₹)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Enter Price"
-                keyboardType="numeric"
-                value={price}
-                onChangeText={setPrice}
-              />
-            </View>
-          </View>
-
-          <View style={styles.twoColRow}>
-            <View style={styles.col}>
-              <Text style={styles.label}>Location</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Enter Location"
-                value={location}
-                onChangeText={setLocation}
-              />
-            </View>
-
-            <View style={styles.col}>
-              <Text style={styles.label}>Nearby Location</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Enter Nearby Location"
-                value={nearbyLocation}
-                onChangeText={setNearbyLocation}
-              />
-            </View>
-          </View>
-
-          <Text style={styles.label}>Address</Text>
-          <TextInput
-            style={[styles.input, styles.textArea]}
-            placeholder="Enter full address"
-            multiline
-            numberOfLines={3}
-            value={address}
-            onChangeText={setAddress}
-          />
-
-          <View style={styles.twoColRow}>
-            <View style={styles.col}>
-              <Text style={styles.label}>Square Feet</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Enter Square Feet"
-                keyboardType="numeric"
-                value={squareFeet}
-                onChangeText={setSquareFeet}
-              />
-            </View>
-
-            <View style={styles.col}>
-              <Text style={styles.label}>Square Yards</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Enter Square Yards"
-                keyboardType="numeric"
-                value={squareYards}
-                onChangeText={setSquareYards}
-              />
-            </View>
-          </View>
-
-          <Text style={styles.label}>Description</Text>
-          <TextInput
-            style={[styles.input, styles.largeTextArea]}
-            placeholder="Enter property description"
-            multiline
-            numberOfLines={4}
-            value={description}
-            onChangeText={setDescription}
-          />
-
-          <TouchableOpacity
-            style={styles.uploadSubmitBtn}
-            disabled={submitting}
-            onPress={handleSubmitProperty}
-          >
-            <Text style={styles.uploadSubmitBtnText}>
-              {submitting ? 'Uploading...' : 'Upload Property'}
-            </Text>
-          </TouchableOpacity>
-        </View>
+        <TouchableOpacity style={styles.addPropertyBtn} onPress={() => setShowForm(true)}>
+          <Text style={styles.addPropertyBtnText}>+ Add Property</Text>
+        </TouchableOpacity>
 
         <View style={styles.sectionCard}>
           <View style={styles.rowBetween}>
-            <Text style={styles.sectionTitle}>
-              Uploaded Property Data ({uploadedData.length})
-            </Text>
+            <Text style={styles.sectionTitle}>My Properties ({uploadedData.length})</Text>
             <TouchableOpacity style={styles.smallBtn} onPress={fetchUploadedPropertyData}>
               <Text style={styles.smallBtnText}>Refresh</Text>
             </TouchableOpacity>
@@ -447,14 +315,12 @@ export default function AddPropertyScreen() {
             </View>
           ) : uploadedData.length === 0 ? (
             <View style={styles.centerState}>
-              <Text style={styles.emptyText}>No property records found.</Text>
+              <Text style={styles.emptyText}>No properties uploaded by you yet.</Text>
             </View>
           ) : (
             uploadedData.map((item, idx) => {
               const rawImage =
-                typeof item?.image1 === 'string'
-                  ? item.image1.split('\\').join('/')
-                  : '';
+                typeof item?.image1 === 'string' ? item.image1.split('\\').join('/') : '';
               const imageUrl = rawImage ? getUploadUrl(rawImage) : '';
               const displayTitle = toSafeText(item?.title, 'Property');
               const displayCategory = toSafeText(item?.category, 'General');
@@ -478,18 +344,13 @@ export default function AddPropertyScreen() {
                     </Text>
                     <Text style={styles.badgeText}>{displayCategory}</Text>
                   </View>
-
                   <Text style={styles.itemMeta}>Price: {displayPrice}</Text>
                   {displayLoc ? <Text style={styles.itemMeta}>Location: {displayLoc}</Text> : null}
                   {uploaderName ? (
                     <Text style={styles.itemMeta}>Uploaded by: {uploaderName}</Text>
                   ) : null}
                   {imageUrl ? (
-                    <Image
-                      source={{ uri: imageUrl }}
-                      style={styles.recordImage}
-                      resizeMode="cover"
-                    />
+                    <Image source={{ uri: imageUrl }} style={styles.recordImage} resizeMode="cover" />
                   ) : null}
                   {createdText ? <Text style={styles.itemTime}>{createdText}</Text> : null}
                 </View>
@@ -498,11 +359,196 @@ export default function AddPropertyScreen() {
           )}
         </View>
       </ScrollView>
+
+      <Modal
+        visible={showForm}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowForm(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalBox}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.sectionTitle}>Add Property</Text>
+              <TouchableOpacity onPress={() => setShowForm(false)}>
+                <Text style={styles.closeText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <View style={styles.rowBetween}>
+                <Text style={styles.sectionHeading}>Property Images</Text>
+                <TouchableOpacity style={styles.addImageBtn} onPress={handlePickImage}>
+                  <Text style={styles.addImageBtnText}>
+                    {imageUri ? 'Change Image' : '+ Add Image'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity style={styles.filePickerBox} onPress={handlePickImage}>
+                <View style={styles.chooseFileBadge}>
+                  <Text style={styles.chooseFileText}>Choose File</Text>
+                </View>
+                <Text style={styles.fileNameText} numberOfLines={1}>
+                  {imageUri
+                    ? toSafeText(imageUri.split('/').pop(), 'Selected image')
+                    : 'No file chosen'}
+                </Text>
+              </TouchableOpacity>
+
+              {imageUri ? (
+                <Image source={{ uri: imageUri }} style={styles.previewImage} resizeMode="cover" />
+              ) : null}
+
+              <View style={styles.twoColRow}>
+                <View style={styles.col}>
+                  <Text style={styles.label}>Property Type</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Select Type (e.g. Plot, Villa)"
+                    value={propertyType}
+                    onChangeText={setPropertyType}
+                  />
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.typeChips}
+                  >
+                    {PROPERTY_TYPES.map((typeOption) => {
+                      const selected = propertyType.toLowerCase() === typeOption.toLowerCase();
+                      return (
+                        <TouchableOpacity
+                          key={typeOption}
+                          style={[styles.typeChip, selected && styles.typeChipActive]}
+                          onPress={() => setPropertyType(typeOption)}
+                        >
+                          <Text
+                            style={[styles.typeChipText, selected && styles.typeChipTextActive]}
+                          >
+                            {typeOption}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+
+                <View style={styles.col}>
+                  <Text style={styles.label}>Price (₹)</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Enter Price"
+                    keyboardType="numeric"
+                    value={price}
+                    onChangeText={setPrice}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.twoColRow}>
+                <View style={styles.col}>
+                  <Text style={styles.label}>Location</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Enter Location"
+                    value={location}
+                    onChangeText={setLocation}
+                  />
+                </View>
+                <View style={styles.col}>
+                  <Text style={styles.label}>Nearby Location</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Enter Nearby Location"
+                    value={nearbyLocation}
+                    onChangeText={setNearbyLocation}
+                  />
+                </View>
+              </View>
+
+              <Text style={styles.label}>Address</Text>
+              <TextInput
+                style={[styles.input, styles.textArea]}
+                placeholder="Enter full address"
+                multiline
+                numberOfLines={3}
+                value={address}
+                onChangeText={setAddress}
+              />
+
+              <View style={styles.twoColRow}>
+                <View style={styles.col}>
+                  <Text style={styles.label}>Square Feet</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Enter Square Feet"
+                    keyboardType="numeric"
+                    value={squareFeet}
+                    onChangeText={setSquareFeet}
+                  />
+                </View>
+                <View style={styles.col}>
+                  <Text style={styles.label}>Square Yards</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Enter Square Yards"
+                    keyboardType="numeric"
+                    value={squareYards}
+                    onChangeText={setSquareYards}
+                  />
+                </View>
+              </View>
+
+              <Text style={styles.label}>Description</Text>
+              <TextInput
+                style={[styles.input, styles.largeTextArea]}
+                placeholder="Enter property description"
+                multiline
+                numberOfLines={4}
+                value={description}
+                onChangeText={setDescription}
+              />
+
+              <TouchableOpacity
+                style={styles.uploadSubmitBtn}
+                disabled={submitting}
+                onPress={handleSubmitProperty}
+              >
+                <Text style={styles.uploadSubmitBtnText}>
+                  {submitting ? 'Uploading...' : 'Upload Property'}
+                </Text>
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
-
 const styles = StyleSheet.create({
+    addPropertyBtn: {
+    backgroundColor: Theme.colors.primary,
+    paddingVertical: 14,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  addPropertyBtnText: { color: '#FFF', fontWeight: '700', fontSize: 15 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    justifyContent: 'center',
+    padding: 16,
+  },
+  modalBox: {
+    backgroundColor: '#FFF',
+    borderRadius: 16,
+    padding: 20,
+    maxHeight: '90%',
+    width: '100%',
+    maxWidth: 900,
+    alignSelf: 'center',
+  },
+  closeText: { fontSize: 20, fontWeight: '700', color: '#64748B', paddingHorizontal: 6 },
   container: { flex: 1, backgroundColor: Theme.colors.background },
   content: { padding: 16, gap: 16 },
   card: { backgroundColor: '#FFF', borderRadius: 16, padding: 20, ...Theme.shadow },
