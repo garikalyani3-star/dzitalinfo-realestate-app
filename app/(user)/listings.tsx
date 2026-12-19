@@ -40,20 +40,35 @@ export interface PropertyItem {
   sr_team_lead_commission?: string | number | null;
   company_team_lead_commission?: string | number | null;
    uploaded_by?: string | null;
+   user_role?: string | null;
+   liked_by?: string | null;
+   liked_by_with_role?: string | null;
 }
-const getLoggedInUsername = (): string => {
+interface LoggedInUser {
+  username: string;
+  role: string;
+}
+
+const getLoggedInUser = (): LoggedInUser => {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       const raw = window.localStorage.getItem('loggedInUser');
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed?.username) return String(parsed.username).trim().toLowerCase();
+        return {
+          username: String(parsed?.username || '').trim().toLowerCase(),
+          role: String(parsed?.role || '').trim().toLowerCase(),
+        };
       }
     }
   } catch {
     // Ignore storage read error
   }
-  return String((globalThis as any).__LOGGED_IN_USER__?.username || '').trim().toLowerCase();
+  const gUser = (globalThis as any).__LOGGED_IN_USER__;
+  return {
+    username: String(gUser?.username || '').trim().toLowerCase(),
+    role: String(gUser?.role || '').trim().toLowerCase(),
+  };
 };
 export default function ListingsScreen() {
   const [properties, setProperties] = useState<PropertyItem[]>([]);
@@ -67,7 +82,7 @@ export default function ListingsScreen() {
       setLoading(true);
       setErrorMsg(null);
 
-      const json = await apiRequest<any>(ENDPOINTS.PROPERTIES);
+      const json = await apiRequest<any>(`${ENDPOINTS.PROPERTIES}?all=1`);
 
       if (json?.status === true && Array.isArray(json.data)) {
         setProperties(json.data);
@@ -87,40 +102,57 @@ export default function ListingsScreen() {
     fetchProperties();
   }, []);
 
-    const filteredProperties = useMemo(() => {
-    const me = getLoggedInUsername();
-    const q = search.trim().toLowerCase();
+  const filteredProperties = useMemo(() => {
+  const { username: me, role } = getLoggedInUser();
+  const isAdmin = role === 'admin';
+  const q = search.trim().toLowerCase();
 
-    return properties.filter((item) => {
-      if (String(item.uploaded_by || '').trim().toLowerCase() !== me) return false;
+  return properties.filter((item) => {
+    const owner =
+      isAdmin ||
+      (Boolean(me) && String(item.uploaded_by || '').trim().toLowerCase() === me);
 
-      const title = (item.title || '').toLowerCase();
-      const category = (item.category || '').toLowerCase();
-      const location = (item.location || '').toLowerCase();
-      const area = (item.area || '').toLowerCase();
-      const amenities = (item.amenities || '').toLowerCase();
+    const hasLikes =
+      String(item.liked_by || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean).length > 0;
 
-      const matchesSearch =
-        !q ||
-        title.includes(q) ||
-        category.includes(q) ||
-        location.includes(q) ||
-        area.includes(q) ||
-        amenities.includes(q);
+    if (!owner || !hasLikes) return false;
 
-      if (!matchesSearch) return false;
-      if (filter === 'All') return true;
-      if (filter === 'Plots') return category.includes('plot');
-      if (filter === 'Srikakulam') return location.includes('srikakulam');
-      if (filter === 'Vishakapatnam')
-        return location.includes('vishakapatnam') || location.includes('visakhapatnam');
-      return true;
-    });
-  }, [properties, search, filter]);
+    const title = (item.title || '').toLowerCase();
+    const category = (item.category || '').toLowerCase();
+    const location = (item.location || '').toLowerCase();
+    const area = (item.area || '').toLowerCase();
+    const amenities = (item.amenities || '').toLowerCase();
 
+    const matchesSearch =
+      !q ||
+      title.includes(q) ||
+      category.includes(q) ||
+      location.includes(q) ||
+      area.includes(q) ||
+      amenities.includes(q);
+
+    if (!matchesSearch) return false;
+    if (filter === 'All') return true;
+    if (filter === 'Plots') return category.includes('plot');
+    if (filter === 'Srikakulam') return location.includes('srikakulam');
+    if (filter === 'Vishakapatnam')
+      return location.includes('vishakapatnam') || location.includes('visakhapatnam');
+    return true;
+  });
+}, [properties, search, filter]);
   return (
     <SafeAreaView style={styles.container}>
-      <Header title="My Leads" subtitle="Properties uploaded by you" />
+      <Header
+  title="My Leads"
+  subtitle={
+    getLoggedInUser().role === 'admin'
+      ? 'All liked property leads'
+      : 'Liked leads on properties uploaded by you'
+  }
+/>
       <View style={styles.searchBox}>
         <Ionicons name="search" size={18} color="#64748B" />
         <TextInput
@@ -223,7 +255,17 @@ export default function ListingsScreen() {
                   {unitsSummary ? (
                     <Text style={styles.specs}>{unitsSummary}</Text>
                   ) : null}
-
+                 {(item.liked_by_with_role || item.liked_by) ? (
+  <Text style={styles.metaLine}>
+    Liked by: {item.liked_by_with_role || item.liked_by}
+  </Text>
+) : null}
+{getLoggedInUser().role === 'admin' && (item.uploaded_by || item.user_role) ? (
+  <Text style={styles.metaLine}>
+    Uploaded by: {item.uploaded_by || 'unknown'}
+    {item.user_role ? ` (${item.user_role})` : ''}
+  </Text>
+) : null}
                   {item.amenities ? (
                     <Text style={styles.metaLine}>Amenities: {item.amenities}</Text>
                   ) : null}

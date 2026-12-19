@@ -29,6 +29,7 @@ interface PropertyItem {
   uploaded_by?: string | null;
   status?: string | null;
   liked_by?: string | null;
+  user_role?: string | null;
 }
 
 const getLoggedInUsername = (): string => {
@@ -60,7 +61,7 @@ export default function SearchPropertyScreen() {
       else setLoading(true);
       setError(null);
 
-      const res = await apiRequest<any>(ENDPOINTS.PROPERTIES, { method: 'GET' });
+      const res = await apiRequest<any>(`${ENDPOINTS.PROPERTIES}?all=1`, { method: 'GET' });
       const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
       setProperties(list);
     } catch (e: any) {
@@ -171,7 +172,12 @@ export default function SearchPropertyScreen() {
           </Text>
           <View style={styles.row}>
             <Text style={styles.price}>₹ {item.price ?? 'N/A'}</Text>
-            {item.uploaded_by ? <Text style={styles.by}>By: {item.uploaded_by}</Text> : null}
+                       {item.uploaded_by ? (
+              <Text style={styles.by}>
+                By: {item.uploaded_by}
+                {item.user_role ? ` (${item.user_role})` : ''}
+              </Text>
+            ) : null}
           </View>
         </View>
       </View>

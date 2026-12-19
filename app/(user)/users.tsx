@@ -23,7 +23,10 @@ interface AdminUser {
   id: number | string;
   username?: string;
   name?: string;
+  password?: string;
   email?: string;
+  phone?: string;
+  mobile?: string;
   role: string;
   status: UserStatus | string;
 }
@@ -74,11 +77,13 @@ export default function AdminUsersScreen() {
 
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
+  const [mobile, setMobile] = useState('');
   const [status, setStatus] = useState<UserStatus>('active');
   const [role, setRole] = useState<string>('admin');
 
   const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
   const [editName, setEditName] = useState('');
+  const [editMobile, setEditMobile] = useState('');
   const [editPassword, setEditPassword] = useState('');
   const [editStatus, setEditStatus] = useState<UserStatus>('active');
   const [editRole, setEditRole] = useState<string>('staff');
@@ -120,6 +125,8 @@ export default function AdminUsersScreen() {
         body: JSON.stringify({
           username: name.trim(),
           name: name.trim(),
+          mobile: mobile.trim(),
+          phone: mobile.trim(),
           password: password.trim(),
           status,
           role,
@@ -127,6 +134,7 @@ export default function AdminUsersScreen() {
       });
       setName('');
       setPassword('');
+      setMobile('');
       setStatus('active');
       setRole('admin');
       await loadUsers(true);
@@ -140,7 +148,8 @@ export default function AdminUsersScreen() {
   const openEdit = (u: AdminUser) => {
     setEditingUser(u);
     setEditName(u.username || u.name || '');
-    setEditPassword('');
+    setEditMobile(u.mobile || u.phone || '');
+    setEditPassword(u.password || '');
     setEditStatus(String(u.status).toLowerCase() === 'inactive' ? 'inactive' : 'active');
     setEditRole(u.role || 'staff');
   };
@@ -153,6 +162,8 @@ export default function AdminUsersScreen() {
         id: editingUser.id,
         username: editName.trim(),
         name: editName.trim(),
+        mobile: editMobile.trim(),
+        phone: editMobile.trim(),
         status: editStatus,
         role: editRole,
       };
@@ -238,22 +249,32 @@ export default function AdminUsersScreen() {
             <View style={styles.field}>
               <Text style={styles.label}>Name</Text>
               <TextInput
-                style={styles.input}
-                placeholder="Enter Name"
-                placeholderTextColor="#94A3B8"
-                value={name}
-                onChangeText={setName}
-              />
+  style={styles.input}
+  placeholder="Leave blank to keep unchanged"
+  value={editPassword}
+  onChangeText={setEditPassword}
+/>
             </View>
             <View style={styles.field}>
-              <Text style={styles.label}>Password</Text>
+  <Text style={styles.label}>Name</Text>
+  <TextInput
+    style={styles.input}
+    placeholder="Enter Name"
+    placeholderTextColor="#94A3B8"
+    value={name}
+    onChangeText={setName}
+  />
+</View>
+            <View style={styles.field}>
+              <Text style={styles.label}>Mobile Number</Text>
               <TextInput
                 style={styles.input}
-                placeholder="Password"
+                placeholder="Enter Mobile Number"
                 placeholderTextColor="#94A3B8"
-                secureTextEntry
-                value={password}
-                onChangeText={setPassword}
+                keyboardType="phone-pad"
+                maxLength={15}
+                value={mobile}
+                onChangeText={setMobile}
               />
             </View>
           </View>
@@ -296,12 +317,13 @@ export default function AdminUsersScreen() {
 
         <View style={styles.tableCard}>
           <ScrollView horizontal showsHorizontalScrollIndicator>
-            <View style={{ minWidth: 640, width: '100%' }}>
+            <View style={{ minWidth: 760, width: '100%' }}>
               <View style={styles.tableHeader}>
-                <Text style={[styles.th, { flex: 1.4 }]}>Name</Text>
-                <Text style={[styles.th, { flex: 1.2 }]}>Password</Text>
-                <Text style={[styles.th, { flex: 1.1 }]}>Status</Text>
-                <Text style={[styles.th, { flex: 1.1 }]}>Role</Text>
+                <Text style={[styles.th, { flex: 1.3 }]}>Name</Text>
+                <Text style={[styles.th, { flex: 1.2 }]}>Mobile</Text>
+                <Text style={[styles.th, { flex: 1.0 }]}>Password</Text>
+                <Text style={[styles.th, { flex: 1.0 }]}>Status</Text>
+                <Text style={[styles.th, { flex: 1.0 }]}>Role</Text>
                 <Text style={[styles.th, { flex: 1.4 }]}>Actions</Text>
               </View>
 
@@ -317,9 +339,10 @@ export default function AdminUsersScreen() {
                   const displayName = u.username || u.name || u.email || `#${u.id}`;
                   return (
                     <View key={String(u.id)} style={styles.tableRow}>
-                      <Text style={[styles.td, { flex: 1.4 }]}>{displayName}</Text>
-                      <Text style={[styles.td, { flex: 1.2 }]}>••••</Text>
-                      <View style={{ flex: 1.1 }}>
+                      <Text style={[styles.td, { flex: 1.3 }]}>{displayName}</Text>
+                      <Text style={[styles.td, { flex: 1.2 }]}>{u.mobile || u.phone || '-'}</Text>
+                      <Text style={[styles.td, { flex: 1.0 }]}>{u.password || '-'}</Text>
+                      <View style={{ flex: 1.0 }}>
                         <View style={[styles.pill, isActive ? styles.pillActive : styles.pillInactive]}>
                           <Text
                             style={[
@@ -331,7 +354,7 @@ export default function AdminUsersScreen() {
                           </Text>
                         </View>
                       </View>
-                      <Text style={[styles.td, { flex: 1.1 }]}>{u.role}</Text>
+                      <Text style={[styles.td, { flex: 1.0 }]}>{u.role}</Text>
                       <View style={[styles.actions, { flex: 1.4 }]}>
                         <TouchableOpacity style={styles.editBtn} onPress={() => openEdit(u)}>
                           <Text style={styles.btnText}>Edit</Text>
@@ -359,14 +382,22 @@ export default function AdminUsersScreen() {
               <Text style={styles.modalTitle}>Edit User</Text>
               <Text style={styles.label}>Name</Text>
               <TextInput style={styles.input} value={editName} onChangeText={setEditName} />
-              <Text style={[styles.label, { marginTop: 12 }]}>New Password (optional)</Text>
+              <Text style={[styles.label, { marginTop: 12 }]}>Mobile Number</Text>
               <TextInput
                 style={styles.input}
-                placeholder="Leave blank to keep unchanged"
-                secureTextEntry
-                value={editPassword}
-                onChangeText={setEditPassword}
+                placeholder="Enter Mobile Number"
+                keyboardType="phone-pad"
+                maxLength={15}
+                value={editMobile}
+                onChangeText={setEditMobile}
               />
+              <Text style={[styles.label, { marginTop: 12 }]}>New Password (optional)</Text>
+              <TextInput
+  style={styles.input}
+  placeholder="Leave blank to keep unchanged"
+  value={editPassword}
+  onChangeText={setEditPassword}
+/>
               <Text style={[styles.label, { marginTop: 12 }]}>Status</Text>
               {renderSelectRow(
                 editStatus,
@@ -525,11 +556,13 @@ const styles = StyleSheet.create({
   modalTitle: { fontSize: 20, fontWeight: '700', color: '#111827', marginBottom: 14 },
   modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 20 },
   cancelBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 11,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-  },
-  cancelText: { color: '#334155', fontWeight: '600' },
+  paddingHorizontal: 18,
+  paddingVertical: 11,
+  borderRadius: 8,
+  borderWidth: 1,
+  borderColor: '#CBD5E1',
+  alignItems: 'center',
+  justifyContent: 'center',
+},
+  cancelText: { color: '#334155', fontWeight: '600', whiteSpace: 'nowrap' as any },
 });

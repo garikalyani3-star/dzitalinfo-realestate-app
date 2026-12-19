@@ -141,7 +141,7 @@ export default function AddPropertyScreen() {
       }
 
       if (list.length === 0 && ENDPOINTS.PROPERTIES) {
-        const propRes = await apiRequest<any>(ENDPOINTS.PROPERTIES, {
+                const propRes = await apiRequest<any>(`${ENDPOINTS.PROPERTIES}?all=1`, {
           method: 'GET',
         });
         const parsedProps = extractList(propRes);
@@ -152,13 +152,18 @@ export default function AddPropertyScreen() {
           lastMessage = toSafeText(propRes.message);
         }
       }
-             const me = getActiveUploader().username.trim().toLowerCase();
-      list = list.filter(
-        (p) =>
-          String(p.uploaded_by || p.created_by || p.user_name || '')
-            .trim()
-            .toLowerCase() === me
-      );
+             const uploader = getActiveUploader();
+const me = uploader.username.trim().toLowerCase();
+const isAdmin = uploader.role.trim().toLowerCase() === 'admin';
+
+if (!isAdmin) {
+  list = list.filter(
+    (p) =>
+      String(p.uploaded_by || p.created_by || p.user_name || '')
+        .trim()
+        .toLowerCase() === me
+  );
+}
       if (list.length > 0) {
         setUploadedData(list);
       } else if (lastMessage) {
@@ -347,8 +352,13 @@ export default function AddPropertyScreen() {
                   <Text style={styles.itemMeta}>Price: {displayPrice}</Text>
                   {displayLoc ? <Text style={styles.itemMeta}>Location: {displayLoc}</Text> : null}
                   {uploaderName ? (
-                    <Text style={styles.itemMeta}>Uploaded by: {uploaderName}</Text>
-                  ) : null}
+  <Text style={styles.itemMeta}>
+    Uploaded by: {uploaderName}
+    {getActiveUploader().role.toLowerCase() === 'admin' && item?.user_role
+      ? ` (${toSafeText(item.user_role)})`
+      : ''}
+  </Text>
+) : null}
                   {imageUrl ? (
                     <Image source={{ uri: imageUrl }} style={styles.recordImage} resizeMode="cover" />
                   ) : null}

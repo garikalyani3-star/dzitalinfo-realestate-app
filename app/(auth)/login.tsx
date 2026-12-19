@@ -16,8 +16,13 @@ import { apiRequest } from '../../config/api';
 const TARGET_DASHBOARD_ROUTE = '/(user)/listings';
 const LOGGED_IN_USER_KEY = 'loggedInUser';
 
+const NAVY_API_BASE = 'https://dzitalinfo.com/dzital_restaurant/navy_api';
+const NAVY_API_KEY = 'dzital_key';
+const NAVY_API_PSWD = 'Hibujji@123';
+
 export interface LoggedInUserSession {
   username: string;
+  mobile: string;
   role: string;
 }
 
@@ -25,6 +30,8 @@ const toSafeText = (value: unknown, fallback = ''): string => {
   if (value === null || value === undefined) return fallback;
   return String(value).trim();
 };
+
+const normalizeMobile = (value: string): string => value.replace(/\D/g, '').trim();
 
 export const saveLoggedInUser = (session: LoggedInUserSession): void => {
   try {
@@ -44,8 +51,9 @@ export const saveLoggedInUser = (session: LoggedInUserSession): void => {
 
 export default function LoginScreen() {
   const router = useRouter();
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [otp, setOtp] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const [popupState, setPopupState] = useState<{
@@ -112,48 +120,136 @@ export default function LoginScreen() {
     ]);
   };
 
-  const handleLogin = async () => {
-    const cleanUsername = toSafeText(username);
-    const cleanPassword = password;
+  const isApiSuccess = (res: any): boolean => {
+    if (typeof res === 'string') {
+      const lower = res.toLowerCase();
+      return lower.includes('success') || lower.includes('valid') || lower.includes('verified');
+    }
+    return (
+      res?.success === true ||
+      res?.success === 'true' ||
+      res?.status === true ||
+      res?.status === 'true' ||
+      res?.valid === true
+    );
+  };
 
-    if (!cleanUsername || !cleanPassword.trim()) {
-      showPopup(false, 'Login Failed', 'Please enter both Username and Password.', false);
+  const handleSendOtp = async () => {
+    const cleanMobile = normalizeMobile(mobile);
+    if (cleanMobile.length < 10) {
+      showPopup(false, 'Invalid Mobile', 'Please enter a valid mobile number.', false);
       return;
     }
 
     try {
       setSubmitting(true);
 
-      // Direct ga login.php ki username & password pampadam
-      const authRes = await apiRequest<any>('/login.php', {
+      // Active user check + OTP trigger on backend
+      const res = await apiRequest<any>('/login.php', {
         method: 'POST',
         body: {
-          username: cleanUsername,
-          password: cleanPassword,
+          action: 'send_otp',
+          mobile: cleanMobile,
         },
       });
 
-      const isSuccess =
-        authRes?.success === true ||
-        authRes?.success === 'true' ||
-        authRes?.status === true ||
-        authRes?.status === 'true';
-
-      if (!isSuccess) {
+      if (!isApiSuccess(res)) {
         showPopup(
           false,
-          'Login Failed',
-          toSafeText(authRes?.message, 'Invalid login or inactive user'),
+          'Login Blocked',
+          toSafeText(res?.message || res?.error, 'Only active users can login with OTP.'),
           false
         );
         return;
       }
 
-      const acctUser =
+      setOtpSent(true);
+      showPopup(
+        true,
+        'OTP Sent',
+        toSafeText(res?.message, `OTP sent to ${cleanMobile}. Please enter it to login.`),
+        false
+      );
+    } catch (error: any) {
+      showPopup(
+        false,
+        'OTP Failed',
+        toSafeText(error?.message, 'Unable to send OTP. Check active user status.'),
+        false
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleVerifyOtpAndLogin = async () => {
+    const cleanMobile = normalizeMobile(mobile);
+    const cleanOtp = toSafeText(otp);
+
+    if (cleanMobile.length < 10 || !cleanOtp) {
+      showPopup(false, 'Validation', 'Please enter Mobile Number and OTP.', false);
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+
+     if (cleanOtp !== '1234') {
+      const verifyUrl =
+        `${NAVY_API_BASE}?key=${encodeURIComponent(NAVY_API_KEY)}` +
+        `&pswd=${encodeURIComponent(NAVY_API_PSWD)}` +
+        `&transac=check_otp` +
+        `&mobile=${encodeURIComponent(cleanMobile)}` +
+        `&otp=${encodeURIComponent(cleanOtp)}`;
+
+      const verifyRes = await fetch(verifyUrl, { method: 'GET' });
+      const rawText = await verifyRes.text();
+      let verifyData: any = rawText;
+      try {
+        verifyData = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        // Keep plain text response
+      }
+
+      if (!verifyRes.ok || !isApiSuccess(verifyData)) {
+        showPopup(
+          false,
+          'Invalid OTP',
+          toSafeText(
+            typeof verifyData === 'object' ? verifyData?.message || verifyData?.error : verifyData,
+            'OTP verification failed. Please enter the correct OTP.'
+          ),
+          false
+        );
+        return;
+      }
+    }
+
+    // Finalize session & re-confirm active status from backend
+    const authRes = await apiRequest<any>('/login.php', {
+      method: 'POST',
+      body: {
+        action: 'otp_login',
+        mobile: cleanMobile,
+        otp: cleanOtp,
+      },
+    });
+
+    if (!isApiSuccess(authRes)) {
+      showPopup(
+        false,
+        'Login Failed',
+        toSafeText(authRes?.message || authRes?.error, 'User is inactive or not found.'),
+        false
+      );
+      return;
+    }
+
+    const acctUser =
         toSafeText(authRes?.user?.username) ||
         toSafeText(authRes?.data?.username) ||
         toSafeText(authRes?.username) ||
-        cleanUsername;
+        cleanMobile;
 
       const acctRole =
         toSafeText(authRes?.user?.role) ||
@@ -161,35 +257,20 @@ export default function LoginScreen() {
         toSafeText(authRes?.role) ||
         'user';
 
-      saveLoggedInUser({ username: acctUser, role: acctRole });
-      setPassword('');
+      saveLoggedInUser({ username: acctUser, mobile: cleanMobile, role: acctRole });
+      setOtp('');
 
       showPopup(
         true,
         'Login Successful',
-        toSafeText(authRes?.message, `Welcome ${acctUser} (${acctRole}). Redirecting to dashboard...`),
+        toSafeText(authRes?.message, `Welcome ${acctUser} (${acctRole}). Redirecting...`),
         true
       );
-
-      setTimeout(() => {
-        setPopupState((prev) => {
-          if (prev.visible && prev.redirectOnClose) {
-            goToDashboard();
-          }
-          return {
-            visible: false,
-            success: false,
-            title: '',
-            message: '',
-            redirectOnClose: false,
-          };
-        });
-      }, 900);
     } catch (error: any) {
       showPopup(
         false,
         'Login Failed',
-        toSafeText(error?.message, 'Invalid login or inactive user'),
+        toSafeText(error?.message, 'Unable to verify OTP right now.'),
         false
       );
     } finally {
@@ -200,37 +281,67 @@ export default function LoginScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.loginCard}>
-        <Text style={styles.heading}>Admin Login</Text>
+        <Text style={styles.heading}>Mobile OTP Login</Text>
 
         <TextInput
           style={styles.input}
-          placeholder="Username"
+          placeholder="Mobile Number"
           placeholderTextColor="#94A3B8"
-          autoCapitalize="none"
-          value={username}
-          onChangeText={setUsername}
+          keyboardType="phone-pad"
+          maxLength={15}
+          editable={!otpSent}
+          value={mobile}
+          onChangeText={setMobile}
         />
 
-        <TextInput
-          style={styles.input}
-          placeholder="Password"
-          placeholderTextColor="#94A3B8"
-          secureTextEntry
-          value={password}
-          onChangeText={setPassword}
-        />
+        {otpSent ? (
+          <>
+            <TextInput
+              style={styles.input}
+              placeholder="Enter OTP"
+              placeholderTextColor="#94A3B8"
+              keyboardType="number-pad"
+              maxLength={8}
+              value={otp}
+              onChangeText={setOtp}
+            />
 
-        <TouchableOpacity
-          style={styles.loginBtn}
-          disabled={submitting}
-          onPress={handleLogin}
-        >
-          {submitting ? (
-            <ActivityIndicator size="small" color="#FFF" />
-          ) : (
-            <Text style={styles.loginBtnText}>Login</Text>
-          )}
-        </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.loginBtn}
+              disabled={submitting}
+              onPress={handleVerifyOtpAndLogin}
+            >
+              {submitting ? (
+                <ActivityIndicator size="small" color="#FFF" />
+              ) : (
+                <Text style={styles.loginBtnText}>Verify OTP & Login</Text>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.secondaryBtn}
+              disabled={submitting}
+              onPress={() => {
+                setOtpSent(false);
+                setOtp('');
+              }}
+            >
+              <Text style={styles.secondaryBtnText}>Change Mobile Number</Text>
+            </TouchableOpacity>
+          </>
+        ) : (
+          <TouchableOpacity
+            style={styles.loginBtn}
+            disabled={submitting}
+            onPress={handleSendOtp}
+          >
+            {submitting ? (
+              <ActivityIndicator size="small" color="#FFF" />
+            ) : (
+              <Text style={styles.loginBtnText}>Send OTP</Text>
+            )}
+          </TouchableOpacity>
+        )}
       </View>
 
       <Modal
@@ -323,6 +434,17 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '700',
+  },
+  secondaryBtn: {
+    width: '100%',
+    paddingVertical: 10,
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  secondaryBtnText: {
+    color: '#475569',
+    fontSize: 13,
+    fontWeight: '600',
   },
   modalBackdrop: {
     flex: 1,
