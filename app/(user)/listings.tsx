@@ -3,11 +3,12 @@ import {
   View,
   Text,
   TextInput,
-  FlatList,
+  ScrollView,
   TouchableOpacity,
   StyleSheet,
   Image,
   ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -28,22 +29,26 @@ export interface PropertyItem {
   fullDesc?: string | null;
   amenities?: string | null;
   image1?: string | null;
-  image2?: string | null;
-  image3?: string | null;
   created_at?: string | null;
-  units_of_measure?: string | null;
-  total_units?: string | number | null;
-  per_unit_value?: string | number | null;
-  jr_exe_commission?: string | number | null;
-  sr_exe_commission?: string | number | null;
-  team_lead_commission?: string | number | null;
-  sr_team_lead_commission?: string | number | null;
-  company_team_lead_commission?: string | number | null;
-   uploaded_by?: string | null;
-   user_role?: string | null;
-   liked_by?: string | null;
-   liked_by_with_role?: string | null;
+  uploaded_by?: string | null;
+  user_role?: string | null;
+  liked_by?: string | null;
+  liked_by_with_role?: string | null;
+  visit_date?: string | null;
+  visit_time?: string | null;
+  remarks?: string | null;
 }
+
+export interface VisitRecord {
+  id?: number | string;
+  property_id: number | string;
+  visit_date?: string | null;
+  visit_time?: string | null;
+  details?: string | null;
+  booked_by?: string | null;
+  created_at?: string | null;
+}
+
 interface LoggedInUser {
   username: string;
   role: string;
@@ -70,94 +75,149 @@ const getLoggedInUser = (): LoggedInUser => {
     role: String(gUser?.role || '').trim().toLowerCase(),
   };
 };
+
+const toSafeText = (value: unknown, fallback = ''): string => {
+  if (value === null || value === undefined) return fallback;
+  return String(value).trim();
+};
+
+// Parses "Visit: 2026-12-20 10:30 AM - notes" stored in remarks
+const parseVisitFromRemark = (remarkText: string) => {
+  const match = remarkText.match(
+    /Visit:\s*(\d{4}-\d{2}-\d{2})\s+([0-9]{1,2}:[0-9]{2}\s*(?:AM|PM)?)(?:\s*-\s*(.*))?/i
+  );
+  if (!match) return null;
+  return {
+    visit_date: match[1]?.trim() || '',
+    visit_time: match[2]?.trim() || '',
+    details: match[3]?.trim() || '',
+  };
+};
+
 export default function ListingsScreen() {
   const [properties, setProperties] = useState<PropertyItem[]>([]);
+  const [visits, setVisits] = useState<VisitRecord[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('All');
 
-  const fetchProperties = async () => {
+  const currentUser = getLoggedInUser();
+  const isAdmin = currentUser.role === 'admin';
+
+  const fetchData = async (isRefresh = false) => {
     try {
-      setLoading(true);
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
       setErrorMsg(null);
 
-      const json = await apiRequest<any>(`${ENDPOINTS.PROPERTIES}?all=1`);
+      const [propRes, visitRes] = await Promise.all([
+        apiRequest<any>(`${ENDPOINTS.PROPERTIES}?all=1`, { method: 'GET' }),
+        apiRequest<any>(ENDPOINTS?.VISITS || '/visits.php', { method: 'GET' }).catch(() => null),
+      ]);
 
-      if (json?.status === true && Array.isArray(json.data)) {
-        setProperties(json.data);
-      } else if (Array.isArray(json?.data)) {
-        setProperties(json.data);
+      const propList: PropertyItem[] = Array.isArray(propRes?.data)
+        ? propRes.data
+        : Array.isArray(propRes)
+        ? propRes
+        : [];
+
+      const visitList: VisitRecord[] = Array.isArray(visitRes?.data)
+        ? visitRes.data
+        : Array.isArray(visitRes?.visits)
+        ? visitRes.visits
+        : Array.isArray(visitRes)
+        ? visitRes
+        : [];
+
+      if (propRes?.status === false && propList.length === 0) {
+        setErrorMsg(propRes?.message || 'Failed to load properties.');
       } else {
-        setErrorMsg(json?.message || 'Failed to load properties.');
+        setProperties(propList);
       }
+      setVisits(visitList);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Unable to connect to properties API.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
   useEffect(() => {
-    fetchProperties();
+    fetchData();
   }, []);
 
-  const filteredProperties = useMemo(() => {
-  const { username: me, role } = getLoggedInUser();
-  const isAdmin = role === 'admin';
-  const q = search.trim().toLowerCase();
+  const rows = useMemo(() => {
+    const visitMap = new Map<string, VisitRecord>();
+    visits.forEach((v) => {
+      if (v?.property_id !== undefined && v?.property_id !== null) {
+        visitMap.set(String(v.property_id), v);
+      }
+    });
 
-  return properties.filter((item) => {
-    const owner =
-      isAdmin ||
-      (Boolean(me) && String(item.uploaded_by || '').trim().toLowerCase() === me);
+    const q = search.trim().toLowerCase();
 
-    const hasLikes =
-      String(item.liked_by || '')
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean).length > 0;
+    return properties
+      .filter((property) => {
+        const uploader = toSafeText(property.uploaded_by).toLowerCase();
+        const ownerAllowed =
+          isAdmin || (Boolean(currentUser.username) && uploader === currentUser.username);
+        if (!ownerAllowed) return false;
 
-    if (!owner || !hasLikes) return false;
+        const title = toSafeText(property.title).toLowerCase();
+        const category = toSafeText(property.category).toLowerCase();
+        const location = toSafeText(property.location).toLowerCase();
+        const area = toSafeText(property.area).toLowerCase();
+        const visit = visitMap.get(String(property.id));
+        const remarkText = toSafeText(property.remarks);
+        const bookedBy = toSafeText(
+          visit?.booked_by || property.liked_by_with_role || property.liked_by
+        ).toLowerCase();
 
-    const title = (item.title || '').toLowerCase();
-    const category = (item.category || '').toLowerCase();
-    const location = (item.location || '').toLowerCase();
-    const area = (item.area || '').toLowerCase();
-    const amenities = (item.amenities || '').toLowerCase();
+        const matchesSearch =
+          !q ||
+          title.includes(q) ||
+          category.includes(q) ||
+          location.includes(q) ||
+          area.includes(q) ||
+          uploader.includes(q) ||
+          bookedBy.includes(q) ||
+          remarkText.toLowerCase().includes(q);
 
-    const matchesSearch =
-      !q ||
-      title.includes(q) ||
-      category.includes(q) ||
-      location.includes(q) ||
-      area.includes(q) ||
-      amenities.includes(q);
+        if (!matchesSearch) return false;
+        if (filter === 'All') return true;
+        if (filter === 'Plots') return category.includes('plot');
+        if (filter === 'Srikakulam') return location.includes('srikakulam');
+        if (filter === 'Vishakapatnam') {
+          return location.includes('vishakapatnam') || location.includes('visakhapatnam');
+        }
+        return true;
+      })
+      .map((property, idx) => ({
+        rowKey: `${property.id}-${idx}`,
+        property,
+        visit: visitMap.get(String(property.id)),
+      }));
+  }, [properties, visits, search, filter, isAdmin, currentUser.username]);
 
-    if (!matchesSearch) return false;
-    if (filter === 'All') return true;
-    if (filter === 'Plots') return category.includes('plot');
-    if (filter === 'Srikakulam') return location.includes('srikakulam');
-    if (filter === 'Vishakapatnam')
-      return location.includes('vishakapatnam') || location.includes('visakhapatnam');
-    return true;
-  });
-}, [properties, search, filter]);
   return (
     <SafeAreaView style={styles.container}>
       <Header
-  title="My Leads"
-  subtitle={
-    getLoggedInUser().role === 'admin'
-      ? 'All liked property leads'
-      : 'Liked leads on properties uploaded by you'
-  }
-/>
+        title="Scheduled Visits"
+        subtitle={
+          isAdmin
+            ? `All properties (${rows.length}) • Admin`
+            : `Your properties (${rows.length})`
+        }
+      />
+
       <View style={styles.searchBox}>
         <Ionicons name="search" size={18} color="#64748B" />
         <TextInput
           style={styles.searchInput}
-          placeholder="Search title, locality, city, or amenities..."
+          placeholder="Search property, uploader, booked by, location, remarks..."
           value={search}
           onChangeText={setSearch}
         />
@@ -184,111 +244,112 @@ export default function ListingsScreen() {
       ) : errorMsg ? (
         <View style={styles.centerState}>
           <Text style={styles.errorText}>{errorMsg}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={fetchProperties}>
+          <TouchableOpacity style={styles.retryBtn} onPress={() => fetchData()}>
             <Text style={styles.solidBtnText}>Retry</Text>
           </TouchableOpacity>
         </View>
       ) : (
-        <FlatList
-          data={filteredProperties}
-          keyExtractor={(item, index) => String(item.id ?? index)}
-          contentContainerStyle={{ padding: 16, gap: 14 }}
-          ListEmptyComponent={
-            <View style={styles.centerState}>
-              <Text style={styles.emptyText}>No leads found.</Text>
-            </View>
+        <ScrollView
+          style={styles.verticalScroll}
+          contentContainerStyle={styles.verticalContent}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={() => fetchData(true)} />
           }
-          renderItem={({ item }) => {
-            const rawImage = item.image1 ? item.image1.replace(/\\/g, '/') : '';
-            const imageUrl = getUploadUrl(rawImage);
-            const displayTitle = item.title || 'Property Listing';
-            const displayCategory = item.category || 'General';
-            const displayLocation = [item.area, item.location]
-              .filter(Boolean)
-              .join(', ');
-            const displayPrice =
-              item.price !== undefined && item.price !== null && item.price !== ''
-                ? `₹${item.price}`
-                : 'Price on Request';
-
-            const unitsSummary = [
-              item.total_units ? `${item.total_units} ${item.units_of_measure || ''}`.trim() : null,
-              item.per_unit_value ? `₹${item.per_unit_value}/${item.units_of_measure || 'unit'}` : null,
-            ]
-              .filter(Boolean)
-              .join(' • ');
-
-            const descText = item.shortDesc || item.fullDesc || '';
-
-            return (
-              <View style={styles.card}>
-                <View style={styles.imagePlaceholder}>
-                  {imageUrl ? (
-                    <Image
-                      source={{ uri: imageUrl }}
-                      style={styles.cardImage}
-                      resizeMode="cover"
-                    />
-                  ) : (
-                    <Ionicons name="image-outline" size={36} color="#94A3B8" />
-                  )}
-                  <View style={styles.badge}>
-                    <Ionicons name="layers-outline" size={13} color="#FFF" />
-                    <Text style={styles.badgeText}>{displayCategory}</Text>
-                  </View>
-                </View>
-
-                <View style={styles.cardBody}>
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.price}>{displayPrice}</Text>
-                    <Ionicons name="heart-outline" size={22} color={Theme.colors.textMuted} />
-                  </View>
-
-                  <Text style={styles.title}>{displayTitle}</Text>
-
-                  {displayLocation ? (
-                    <Text style={styles.loc}>
-                      <Ionicons name="location-outline" size={13} /> {displayLocation}
-                    </Text>
-                  ) : null}
-
-                  {unitsSummary ? (
-                    <Text style={styles.specs}>{unitsSummary}</Text>
-                  ) : null}
-                 {(item.liked_by_with_role || item.liked_by) ? (
-  <Text style={styles.metaLine}>
-    Liked by: {item.liked_by_with_role || item.liked_by}
-  </Text>
-) : null}
-{getLoggedInUser().role === 'admin' && (item.uploaded_by || item.user_role) ? (
-  <Text style={styles.metaLine}>
-    Uploaded by: {item.uploaded_by || 'unknown'}
-    {item.user_role ? ` (${item.user_role})` : ''}
-  </Text>
-) : null}
-                  {item.amenities ? (
-                    <Text style={styles.metaLine}>Amenities: {item.amenities}</Text>
-                  ) : null}
-
-                  {descText ? (
-                    <Text style={styles.metaLine} numberOfLines={2}>
-                      Notes: {descText}
-                    </Text>
-                  ) : null}
-
-                  <View style={styles.btnRow}>
-                    <TouchableOpacity style={styles.outlineBtn}>
-                      <Text style={styles.outlineBtnText}>Schedule Visit</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={styles.solidBtn}>
-                      <Text style={styles.solidBtnText}>Contact Owner</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
+        >
+          <ScrollView
+            horizontal
+            nestedScrollEnabled
+            showsHorizontalScrollIndicator
+            contentContainerStyle={styles.tableWrap}
+          >
+            <View style={styles.table}>
+              <View style={[styles.row, styles.headerRow]}>
+                <Text style={[styles.cell, styles.colSno, styles.headerText]}>S.No</Text>
+                <Text style={[styles.cell, styles.colProp, styles.headerText]}>Property</Text>
+                <Text style={[styles.cell, styles.colUploader, styles.headerText]}>Uploaded By</Text>
+                <Text style={[styles.cell, styles.colBooked, styles.headerText]}>Booked / Liked By</Text>
+                <Text style={[styles.cell, styles.colVisit, styles.headerText]}>Visit Date & Time</Text>
+                <Text style={[styles.cell, styles.colDetails, styles.headerText]}>Remarks / Notes</Text>
               </View>
-            );
-          }}
-        />
+
+              {rows.length === 0 ? (
+                <View style={styles.centerState}>
+                  <Text style={styles.emptyText}>No properties found.</Text>
+                </View>
+              ) : (
+                rows.map(({ rowKey, property, visit }, idx) => {
+                  const rawImage = property.image1 ? property.image1.replace(/\\/g, '/') : '';
+                  const imageUrl = rawImage ? getUploadUrl(rawImage) : '';
+                  const uploaderLabel = property.uploaded_by
+                    ? `${property.uploaded_by}${property.user_role ? ` (${property.user_role})` : ''}`
+                    : 'Owner';
+
+                  const remarkRaw = toSafeText(property.remarks);
+                  const parsedRemarkVisit = parseVisitFromRemark(remarkRaw);
+
+                  const visitDate =
+                    toSafeText(visit?.visit_date || property.visit_date) ||
+                    parsedRemarkVisit?.visit_date ||
+                    '';
+                  const visitTime =
+                    toSafeText(visit?.visit_time || property.visit_time) ||
+                    parsedRemarkVisit?.visit_time ||
+                    '';
+
+                  const visitDateTime =
+                    [visitDate, visitTime].filter(Boolean).join(' ') || 'Not scheduled';
+
+                  const remarksOrNotes =
+                    remarkRaw ||
+                    toSafeText(visit?.details || property.shortDesc || property.fullDesc, '-');
+
+                  return (
+                    <View key={rowKey} style={styles.row}>
+                      <Text style={[styles.cell, styles.colSno]}>{idx + 1}</Text>
+
+                      <View style={[styles.cell, styles.colProp, styles.propCell]}>
+                        {imageUrl ? (
+                          <Image source={{ uri: imageUrl }} style={styles.thumb} resizeMode="cover" />
+                        ) : (
+                          <View style={[styles.thumb, styles.noImg]}>
+                            <Ionicons name="home-outline" size={18} color="#94A3B8" />
+                          </View>
+                        )}
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.primaryText} numberOfLines={1}>
+                            {toSafeText(property.title, 'Property')}
+                          </Text>
+                          <Text style={styles.subText}>
+                            {toSafeText(property.category, '-')} • {toSafeText(property.location, '-')}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <Text style={[styles.cell, styles.colUploader, styles.primaryText]}>
+                        {uploaderLabel}
+                      </Text>
+
+                      <Text style={[styles.cell, styles.colBooked, styles.subText]}>
+                        {toSafeText(
+                          visit?.booked_by || property.liked_by_with_role || property.liked_by,
+                          '-'
+                        )}
+                      </Text>
+
+                      <Text style={[styles.cell, styles.colVisit, styles.primaryText]}>
+                        {visitDateTime}
+                      </Text>
+
+                      <Text style={[styles.cell, styles.colDetails, styles.subText]}>
+                        {remarksOrNotes}
+                      </Text>
+                    </View>
+                  );
+                })
+              )}
+            </View>
+          </ScrollView>
+        </ScrollView>
       )}
     </SafeAreaView>
   );
@@ -307,8 +368,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Theme.colors.border,
   },
-  searchInput: { flex: 1, paddingVertical: 12, marginLeft: 8, fontSize: 14 },
-  chipRow: { flexDirection: 'row', paddingHorizontal: 16, gap: 8, marginBottom: 6, flexWrap: 'wrap' },
+  searchInput: { flex: 1, paddingVertical: 11, marginLeft: 8, fontSize: 14 },
+  chipRow: { flexDirection: 'row', paddingHorizontal: 16, gap: 8, marginBottom: 10, flexWrap: 'wrap' },
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -320,72 +381,35 @@ const styles = StyleSheet.create({
   activeChip: { backgroundColor: Theme.colors.primary, borderColor: Theme.colors.primary },
   chipText: { fontSize: 12, fontWeight: '600', color: Theme.colors.textMuted },
   activeChipText: { color: '#FFF' },
+  verticalScroll: { flex: 1 },
+  verticalContent: { flexGrow: 1, paddingBottom: 24 },
+  tableWrap: { paddingHorizontal: 16, flexGrow: 1 },
+  table: {
+    backgroundColor: '#FFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    overflow: 'hidden',
+    width: 1140,
+  },
+  row: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: '#E2E8F0', alignItems: 'center' },
+  headerRow: { backgroundColor: Theme.colors.primary },
+  headerText: { color: '#FFF', fontWeight: '700', fontSize: 12 },
+  cell: { padding: 10, justifyContent: 'center', flexShrink: 0 },
+  colSno: { width: 70 },
+  colProp: { width: 290 },
+  colUploader: { width: 180 },
+  colBooked: { width: 190 },
+  colVisit: { width: 190 },
+  colDetails: { width: 220 },
+  propCell: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  thumb: { width: 52, height: 52, borderRadius: 8 },
+  noImg: { backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
+  primaryText: { fontSize: 13, fontWeight: '700', color: Theme.colors.text },
+  subText: { fontSize: 12, color: Theme.colors.textMuted, marginTop: 2 },
   centerState: { padding: 32, alignItems: 'center', justifyContent: 'center', gap: 12 },
   errorText: { color: '#DC2626', fontSize: 14, fontWeight: '600', textAlign: 'center' },
   emptyText: { color: Theme.colors.textMuted, fontSize: 14, fontWeight: '600' },
-  retryBtn: {
-    backgroundColor: Theme.colors.primary,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 8,
-  },
-  card: { backgroundColor: '#FFF', borderRadius: 16, overflow: 'hidden', ...Theme.shadow },
-  imagePlaceholder: {
-    height: 140,
-    backgroundColor: '#E2E8F0',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  cardImage: { width: '100%', height: '100%' },
-  badge: {
-    position: 'absolute',
-    top: 12,
-    left: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Theme.colors.accent,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 20,
-  },
-  badgeText: { color: '#FFF', fontSize: 11, fontWeight: '700' },
-  cardBody: { padding: 16 },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  price: { fontSize: 18, fontWeight: '800', color: Theme.colors.primary },
-  title: { fontSize: 16, fontWeight: '700', color: Theme.colors.text, marginTop: 4 },
-  loc: { fontSize: 13, color: Theme.colors.textMuted, marginTop: 2 },
-  specs: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Theme.colors.text,
-    marginTop: 8,
-    backgroundColor: '#F8FAFC',
-    padding: 6,
-    borderRadius: 6,
-  },
-  metaLine: {
-    fontSize: 12,
-    color: Theme.colors.textMuted,
-    marginTop: 6,
-  },
-  btnRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  outlineBtn: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: Theme.colors.primary,
-    paddingVertical: 10,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  outlineBtnText: { color: Theme.colors.primary, fontWeight: '700', fontSize: 13 },
-  solidBtn: {
-    flex: 1,
-    backgroundColor: Theme.colors.primary,
-    paddingVertical: 10,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
+  retryBtn: { backgroundColor: Theme.colors.primary, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 8 },
   solidBtnText: { color: '#FFF', fontWeight: '700', fontSize: 13 },
 });

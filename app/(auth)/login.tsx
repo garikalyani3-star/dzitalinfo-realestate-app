@@ -5,7 +5,6 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  Alert,
   ActivityIndicator,
   Modal,
 } from 'react-native';
@@ -15,6 +14,7 @@ import { apiRequest } from '../../config/api';
 
 const TARGET_DASHBOARD_ROUTE = '/(user)/listings';
 const LOGGED_IN_USER_KEY = 'loggedInUser';
+const TEST_OTP = '1234';
 
 const NAVY_API_BASE = 'https://dzitalinfo.com/dzital_restaurant/navy_api';
 const NAVY_API_KEY = 'dzital_key';
@@ -61,13 +61,11 @@ export default function LoginScreen() {
     success: boolean;
     title: string;
     message: string;
-    redirectOnClose: boolean;
   }>({
     visible: false,
     success: false,
     title: '',
     message: '',
-    redirectOnClose: false,
   });
 
   const goToDashboard = () => {
@@ -75,49 +73,21 @@ export default function LoginScreen() {
   };
 
   const handleClosePopup = () => {
-    const shouldGo = popupState.redirectOnClose;
     setPopupState({
       visible: false,
       success: false,
       title: '',
       message: '',
-      redirectOnClose: false,
     });
-    if (shouldGo) {
-      goToDashboard();
-    }
   };
 
-  const showPopup = (
-    success: boolean,
-    title: string,
-    message: string,
-    redirectOnClose = false
-  ) => {
+  const showPopup = (success: boolean, title: string, message: string) => {
     setPopupState({
       visible: true,
       success,
       title,
       message,
-      redirectOnClose,
     });
-    Alert.alert(title, message, [
-      {
-        text: 'OK',
-        onPress: () => {
-          setPopupState({
-            visible: false,
-            success: false,
-            title: '',
-            message: '',
-            redirectOnClose: false,
-          });
-          if (redirectOnClose) {
-            goToDashboard();
-          }
-        },
-      },
-    ]);
   };
 
   const isApiSuccess = (res: any): boolean => {
@@ -137,14 +107,13 @@ export default function LoginScreen() {
   const handleSendOtp = async () => {
     const cleanMobile = normalizeMobile(mobile);
     if (cleanMobile.length < 10) {
-      showPopup(false, 'Invalid Mobile', 'Please enter a valid mobile number.', false);
+      showPopup(false, 'Invalid Mobile', 'Please enter a valid mobile number.');
       return;
     }
 
     try {
       setSubmitting(true);
 
-      // Active user check + OTP trigger on backend
       const res = await apiRequest<any>('/login.php', {
         method: 'POST',
         body: {
@@ -157,8 +126,7 @@ export default function LoginScreen() {
         showPopup(
           false,
           'Login Blocked',
-          toSafeText(res?.message || res?.error, 'Only active users can login with OTP.'),
-          false
+          toSafeText(res?.message || res?.error, 'Only active users can login with OTP.')
         );
         return;
       }
@@ -167,15 +135,13 @@ export default function LoginScreen() {
       showPopup(
         true,
         'OTP Sent',
-        toSafeText(res?.message, `OTP sent to ${cleanMobile}. Please enter it to login.`),
-        false
+        toSafeText(res?.message, `OTP sent to ${cleanMobile}. Please enter it to login.`)
       );
     } catch (error: any) {
       showPopup(
         false,
         'OTP Failed',
-        toSafeText(error?.message, 'Unable to send OTP. Check active user status.'),
-        false
+        toSafeText(error?.message, 'Unable to send OTP. Check active user status.')
       );
     } finally {
       setSubmitting(false);
@@ -187,65 +153,62 @@ export default function LoginScreen() {
     const cleanOtp = toSafeText(otp);
 
     if (cleanMobile.length < 10 || !cleanOtp) {
-      showPopup(false, 'Validation', 'Please enter Mobile Number and OTP.', false);
+      showPopup(false, 'Validation', 'Please enter Mobile Number and OTP.');
       return;
     }
 
     try {
       setSubmitting(true);
 
-     if (cleanOtp !== '1234') {
-      const verifyUrl =
-        `${NAVY_API_BASE}?key=${encodeURIComponent(NAVY_API_KEY)}` +
-        `&pswd=${encodeURIComponent(NAVY_API_PSWD)}` +
-        `&transac=check_otp` +
-        `&mobile=${encodeURIComponent(cleanMobile)}` +
-        `&otp=${encodeURIComponent(cleanOtp)}`;
+      if (cleanOtp !== TEST_OTP) {
+        const verifyUrl =
+          `${NAVY_API_BASE}?key=${encodeURIComponent(NAVY_API_KEY)}` +
+          `&pswd=${encodeURIComponent(NAVY_API_PSWD)}` +
+          `&transac=check_otp` +
+          `&mobile=${encodeURIComponent(cleanMobile)}` +
+          `&otp=${encodeURIComponent(cleanOtp)}`;
 
-      const verifyRes = await fetch(verifyUrl, { method: 'GET' });
-      const rawText = await verifyRes.text();
-      let verifyData: any = rawText;
-      try {
-        verifyData = rawText ? JSON.parse(rawText) : null;
-      } catch {
-        // Keep plain text response
+        const verifyRes = await fetch(verifyUrl, { method: 'GET' });
+        const rawText = await verifyRes.text();
+        let verifyData: any = rawText;
+        try {
+          verifyData = rawText ? JSON.parse(rawText) : null;
+        } catch {
+          // Keep plain text response
+        }
+
+        if (!verifyRes.ok || !isApiSuccess(verifyData)) {
+          showPopup(
+            false,
+            'Invalid OTP',
+            toSafeText(
+              typeof verifyData === 'object' ? verifyData?.message || verifyData?.error : verifyData,
+              'Incorrect OTP. Please enter valid OTP or 1234.'
+            )
+          );
+          return;
+        }
       }
 
-      if (!verifyRes.ok || !isApiSuccess(verifyData)) {
+      const authRes = await apiRequest<any>('/login.php', {
+        method: 'POST',
+        body: {
+          action: 'otp_login',
+          mobile: cleanMobile,
+          otp: cleanOtp,
+        },
+      });
+
+      if (!isApiSuccess(authRes)) {
         showPopup(
           false,
-          'Invalid OTP',
-          toSafeText(
-            typeof verifyData === 'object' ? verifyData?.message || verifyData?.error : verifyData,
-            'OTP verification failed. Please enter the correct OTP.'
-          ),
-          false
+          'Login Failed',
+          toSafeText(authRes?.message || authRes?.error, 'User is inactive or not found.')
         );
         return;
       }
-    }
 
-    // Finalize session & re-confirm active status from backend
-    const authRes = await apiRequest<any>('/login.php', {
-      method: 'POST',
-      body: {
-        action: 'otp_login',
-        mobile: cleanMobile,
-        otp: cleanOtp,
-      },
-    });
-
-    if (!isApiSuccess(authRes)) {
-      showPopup(
-        false,
-        'Login Failed',
-        toSafeText(authRes?.message || authRes?.error, 'User is inactive or not found.'),
-        false
-      );
-      return;
-    }
-
-    const acctUser =
+      const acctUser =
         toSafeText(authRes?.user?.username) ||
         toSafeText(authRes?.data?.username) ||
         toSafeText(authRes?.username) ||
@@ -260,18 +223,13 @@ export default function LoginScreen() {
       saveLoggedInUser({ username: acctUser, mobile: cleanMobile, role: acctRole });
       setOtp('');
 
-      showPopup(
-        true,
-        'Login Successful',
-        toSafeText(authRes?.message, `Welcome ${acctUser} (${acctRole}). Redirecting...`),
-        true
-      );
+      // Direct redirect on valid OTP or 1234 (no OK popup)
+      goToDashboard();
     } catch (error: any) {
       showPopup(
         false,
         'Login Failed',
-        toSafeText(error?.message, 'Unable to verify OTP right now.'),
-        false
+        toSafeText(error?.message, 'Unable to verify OTP right now.')
       );
     } finally {
       setSubmitting(false);
