@@ -56,7 +56,25 @@ const toSafeText = (value: unknown, fallback = ''): string => {
   if (value === null || value === undefined) return fallback;
   return String(value).trim();
 };
-
+const getLoggedInUser = () => {
+  try {
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem('loggedInUser') : null;
+    if (raw) {
+      const p = JSON.parse(raw);
+      return {
+        username: String(p?.username || '').trim(),
+        role: String(p?.role || '').trim(),
+        mobile: String(p?.mobile || '').trim(),
+      };
+    }
+  } catch {}
+  const g = (globalThis as any).__LOGGED_IN_USER__;
+  return {
+    username: String(g?.username || '').trim(),
+    role: String(g?.role || '').trim(),
+    mobile: String(g?.mobile || '').trim(),
+  };
+};
 const toYmd = (d: Date) => {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -228,7 +246,8 @@ export default function SearchPropertyScreen() {
     }
     try {
       setSubmittingVisit(true);
-      await apiRequest('/visits.php', {
+            const me = getLoggedInUser();
+      const res: any = await apiRequest('/visits.php', {
         method: 'POST',
         body: {
           action: 'schedule_visit',
@@ -236,8 +255,15 @@ export default function SearchPropertyScreen() {
           visit_date: visitDate.trim(),
           visit_time: visitTime.trim(),
           details: visitDetails.trim(),
+          user_name: me.username,
+          mobile_number: me.mobile,
+          uploaded_by: visitItem.uploaded_by || '',
         },
-      }).catch(() => null);
+      });
+      if (res?.success === false || res?.status === false) {
+        setFeedback(res?.message || res?.error || 'Failed to schedule visit.');
+        return;
+      }
 
       const key = String(visitItem.id);
       const summary = `Visit: ${visitDate.trim()} ${visitTime.trim()}${
@@ -248,13 +274,14 @@ export default function SearchPropertyScreen() {
         prev.map((p) => (String(p.id) === key ? { ...p, remarks: summary } : p))
       );
       setFeedback(`Visit scheduled for ${toSafeText(visitItem.title, `#${key}`)}.`);
-      setVisitItem(null);
+            setVisitItem(null);
       setShowCalendarPicker(false);
+    } catch (e: any) {
+      setFeedback(e?.message || 'Failed to schedule visit.');
     } finally {
       setSubmittingVisit(false);
     }
   };
-
   return (
     <SafeAreaView style={styles.container}>
       <Header title="Search Property" subtitle={`${filtered.length} properties found`} />

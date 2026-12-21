@@ -287,7 +287,7 @@ export default function LoginScreen() {
               <Text style={styles.secondaryBtnText}>Change Mobile Number</Text>
             </TouchableOpacity>
           </>
-        ) : (
+                ) : (
           <TouchableOpacity
             style={styles.loginBtn}
             disabled={submitting}
@@ -298,6 +298,12 @@ export default function LoginScreen() {
             ) : (
               <Text style={styles.loginBtnText}>Send OTP</Text>
             )}
+          </TouchableOpacity>
+        )}
+
+        {!otpSent && (
+          <TouchableOpacity onPress={() => router.push('/register' as any)} style={{ marginTop: 16 }}>
+            <Text style={styles.registerLink}>New user? Register here</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -402,6 +408,12 @@ const styles = StyleSheet.create({
   secondaryBtnText: {
     color: '#475569',
     fontSize: 13,
+    fontWeight: '600',
+  },
+    registerLink: {
+    textAlign: 'center',
+    color: '#0D6EFD',
+    fontSize: 14,
     fontWeight: '600',
   },
   modalBackdrop: {

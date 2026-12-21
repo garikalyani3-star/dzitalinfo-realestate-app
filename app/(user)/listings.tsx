@@ -45,7 +45,8 @@ export interface VisitRecord {
   visit_date?: string | null;
   visit_time?: string | null;
   details?: string | null;
-  booked_by?: string | null;
+  user_name?: string | null;
+  mobile_number?: string | null;
   created_at?: string | null;
 }
 
@@ -101,7 +102,6 @@ export default function ListingsScreen() {
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('All');
 
   const currentUser = getLoggedInUser();
   const isAdmin = currentUser.role === 'admin';
@@ -149,67 +149,62 @@ export default function ListingsScreen() {
     fetchData();
   }, []);
 
-  const rows = useMemo(() => {
-    const visitMap = new Map<string, VisitRecord>();
-    visits.forEach((v) => {
-      if (v?.property_id !== undefined && v?.property_id !== null) {
-        visitMap.set(String(v.property_id), v);
+   const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+
+    // Properties ni ID tho quick lookup kosam Map lo pettukondi
+    const propertyMap = new Map<string, PropertyItem>();
+    properties.forEach((p) => {
+      if (p?.id !== undefined && p?.id !== null) {
+        propertyMap.set(String(p.id), p);
       }
     });
 
-    const q = search.trim().toLowerCase();
+    // Visits array ni loop cheyandi (so okate property ki multiple visits unna anni vasthayi)
+    return visits
+      .map((visit, idx) => {
+        const property = propertyMap.get(String(visit.property_id));
+        if (!property) return null;
 
-    return properties
-      .filter((property) => {
         const uploader = toSafeText(property.uploaded_by).toLowerCase();
         const ownerAllowed =
           isAdmin || (Boolean(currentUser.username) && uploader === currentUser.username);
-        if (!ownerAllowed) return false;
+        if (!ownerAllowed) return null;
 
-        const title = toSafeText(property.title).toLowerCase();
-        const category = toSafeText(property.category).toLowerCase();
-        const location = toSafeText(property.location).toLowerCase();
-        const area = toSafeText(property.area).toLowerCase();
-        const visit = visitMap.get(String(property.id));
-        const remarkText = toSafeText(property.remarks);
-        const bookedBy = toSafeText(
-          visit?.booked_by || property.liked_by_with_role || property.liked_by
-        ).toLowerCase();
-
-        const matchesSearch =
-          !q ||
-          title.includes(q) ||
-          category.includes(q) ||
-          location.includes(q) ||
-          area.includes(q) ||
-          uploader.includes(q) ||
-          bookedBy.includes(q) ||
-          remarkText.toLowerCase().includes(q);
-
-        if (!matchesSearch) return false;
-        if (filter === 'All') return true;
-        if (filter === 'Plots') return category.includes('plot');
-        if (filter === 'Srikakulam') return location.includes('srikakulam');
-        if (filter === 'Vishakapatnam') {
-          return location.includes('vishakapatnam') || location.includes('visakhapatnam');
+        if (q) {
+          const matched = [
+            property.title,
+            property.category,
+            property.location,
+            property.area,
+            property.uploaded_by,
+            visit.user_name,
+            visit.mobile_number,
+            visit.details,
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase()
+            .includes(q);
+          if (!matched) return null;
         }
-        return true;
-      })
-      .map((property, idx) => ({
-        rowKey: `${property.id}-${idx}`,
-        property,
-        visit: visitMap.get(String(property.id)),
-      }));
-  }, [properties, visits, search, filter, isAdmin, currentUser.username]);
 
+        return {
+          rowKey: `${visit.id ?? visit.property_id}-${idx}`,
+          property,
+          visit,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+  }, [properties, visits, search, isAdmin, currentUser.username]);
   return (
     <SafeAreaView style={styles.container}>
-      <Header
-        title="Scheduled Visits"
+           <Header
+        title="My Leads"
         subtitle={
           isAdmin
-            ? `All properties (${rows.length}) • Admin`
-            : `Your properties (${rows.length})`
+            ? `All scheduled visits (${rows.length}) • Admin`
+            : `Your leads (${rows.length})`
         }
       />
 
@@ -217,24 +212,10 @@ export default function ListingsScreen() {
         <Ionicons name="search" size={18} color="#64748B" />
         <TextInput
           style={styles.searchInput}
-          placeholder="Search property, uploader, booked by, location, remarks..."
+          placeholder="Search property, booked by, location, remarks..."
           value={search}
           onChangeText={setSearch}
         />
-      </View>
-
-      <View style={styles.chipRow}>
-        {['All', 'Plots', 'Srikakulam', 'Vishakapatnam'].map((chip) => (
-          <TouchableOpacity
-            key={chip}
-            style={[styles.chip, filter === chip && styles.activeChip]}
-            onPress={() => setFilter(chip)}
-          >
-            <Text style={[styles.chipText, filter === chip && styles.activeChipText]}>
-              {chip}
-            </Text>
-          </TouchableOpacity>
-        ))}
       </View>
 
       {loading ? (
@@ -263,18 +244,17 @@ export default function ListingsScreen() {
             contentContainerStyle={styles.tableWrap}
           >
             <View style={styles.table}>
-              <View style={[styles.row, styles.headerRow]}>
+                            <View style={[styles.row, styles.headerRow]}>
                 <Text style={[styles.cell, styles.colSno, styles.headerText]}>S.No</Text>
-                <Text style={[styles.cell, styles.colProp, styles.headerText]}>Property</Text>
-                <Text style={[styles.cell, styles.colUploader, styles.headerText]}>Uploaded By</Text>
-                <Text style={[styles.cell, styles.colBooked, styles.headerText]}>Booked / Liked By</Text>
                 <Text style={[styles.cell, styles.colVisit, styles.headerText]}>Visit Date & Time</Text>
-                <Text style={[styles.cell, styles.colDetails, styles.headerText]}>Remarks / Notes</Text>
+                <Text style={[styles.cell, styles.colBooked, styles.headerText]}>User Name & Mobile</Text>
+                <Text style={[styles.cell, styles.colProp, styles.headerText]}>Property Details</Text>
+                <Text style={[styles.cell, styles.colDetails, styles.headerText]}>Remarks</Text>
               </View>
 
               {rows.length === 0 ? (
                 <View style={styles.centerState}>
-                  <Text style={styles.emptyText}>No properties found.</Text>
+                  <Text style={styles.emptyText}>No scheduled visits yet.</Text>
                 </View>
               ) : (
                 rows.map(({ rowKey, property, visit }, idx) => {
@@ -303,9 +283,18 @@ export default function ListingsScreen() {
                     remarkRaw ||
                     toSafeText(visit?.details || property.shortDesc || property.fullDesc, '-');
 
-                  return (
+                                   return (
                     <View key={rowKey} style={styles.row}>
                       <Text style={[styles.cell, styles.colSno]}>{idx + 1}</Text>
+
+                      <Text style={[styles.cell, styles.colVisit, styles.primaryText]}>
+                        {visitDateTime}
+                      </Text>
+
+                                            <View style={[styles.cell, styles.colBooked]}>
+                        <Text style={styles.primaryText}>{toSafeText(visit?.user_name, '-')}</Text>
+                        <Text style={styles.subText}>{toSafeText(visit?.mobile_number, 'Not available')}</Text>
+                      </View>
 
                       <View style={[styles.cell, styles.colProp, styles.propCell]}>
                         {imageUrl ? (
@@ -325,27 +314,17 @@ export default function ListingsScreen() {
                         </View>
                       </View>
 
-                      <Text style={[styles.cell, styles.colUploader, styles.primaryText]}>
-                        {uploaderLabel}
-                      </Text>
-
-                      <Text style={[styles.cell, styles.colBooked, styles.subText]}>
-                        {toSafeText(
-                          visit?.booked_by || property.liked_by_with_role || property.liked_by,
-                          '-'
-                        )}
-                      </Text>
-
-                      <Text style={[styles.cell, styles.colVisit, styles.primaryText]}>
-                        {visitDateTime}
-                      </Text>
-
-                      <Text style={[styles.cell, styles.colDetails, styles.subText]}>
-                        {remarksOrNotes}
-                      </Text>
+                      <View style={[styles.cell, styles.colDetails]}>
+  <Text style={styles.primaryText}>
+    {toSafeText(visit?.mobile_number, 'No Mobile')}
+  </Text>
+  <Text style={styles.subText}>
+    {toSafeText(visit?.details, '-')}
+  </Text>
+</View>
                     </View>
                   );
-                })
+                               })
               )}
             </View>
           </ScrollView>
@@ -390,7 +369,7 @@ const styles = StyleSheet.create({
     borderColor: '#CBD5E1',
     borderRadius: 10,
     overflow: 'hidden',
-    width: 1140,
+    width: 1000,
   },
   row: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: '#E2E8F0', alignItems: 'center' },
   headerRow: { backgroundColor: Theme.colors.primary },

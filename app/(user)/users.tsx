@@ -29,6 +29,7 @@ interface AdminUser {
   mobile?: string;
   role: string;
   status: UserStatus | string;
+  approval_status?: 'pending' | 'approved' | string;
 }
 
 const USERS_ENDPOINT = ENDPOINTS.ADMIN_USERS || '/users.php';
@@ -130,6 +131,7 @@ export default function AdminUsersScreen() {
           password: password.trim(),
           status,
           role,
+          approval_status: 'approved',
         }),
       });
       setName('');
@@ -179,6 +181,18 @@ export default function AdminUsersScreen() {
       notify('Error', e?.message || 'Failed to update user');
     } finally {
       setSaving(false);
+    }
+  };
+  
+    const handleApprove = async (u: AdminUser) => {
+    try {
+      await callUsersApi('', {
+        method: 'PUT',
+        body: JSON.stringify({ id: u.id, approval_status: 'approved' }),
+      });
+      await loadUsers(true);
+    } catch (e: any) {
+      notify('Error', e?.message || 'Failed to approve user');
     }
   };
 
@@ -246,14 +260,15 @@ export default function AdminUsersScreen() {
 
         <View style={styles.formCard}>
           <View style={[styles.grid, isWide && styles.gridWide]}>
-            <View style={styles.field}>
-              <Text style={styles.label}>Name</Text>
+                        <View style={styles.field}>
+              <Text style={styles.label}>Password</Text>
               <TextInput
-  style={styles.input}
-  placeholder="Leave blank to keep unchanged"
-  value={editPassword}
-  onChangeText={setEditPassword}
-/>
+                style={styles.input}
+                placeholder="Enter Password"
+                placeholderTextColor="#94A3B8"
+                value={password}
+                onChangeText={setPassword}
+              />
             </View>
             <View style={styles.field}>
   <Text style={styles.label}>Name</Text>
@@ -317,14 +332,15 @@ export default function AdminUsersScreen() {
 
         <View style={styles.tableCard}>
           <ScrollView horizontal showsHorizontalScrollIndicator>
-            <View style={{ minWidth: 760, width: '100%' }}>
+            <View style={{ minWidth: 1050, width: '100%' }}>
               <View style={styles.tableHeader}>
                 <Text style={[styles.th, { flex: 1.3 }]}>Name</Text>
                 <Text style={[styles.th, { flex: 1.2 }]}>Mobile</Text>
                 <Text style={[styles.th, { flex: 1.0 }]}>Password</Text>
                 <Text style={[styles.th, { flex: 1.0 }]}>Status</Text>
                 <Text style={[styles.th, { flex: 1.0 }]}>Role</Text>
-                <Text style={[styles.th, { flex: 1.4 }]}>Actions</Text>
+                <Text style={[styles.th, { flex: 1.6 }]}>Approval</Text>
+                <Text style={[styles.th, { width: 170 }]}>Actions</Text>
               </View>
 
               {loading ? (
@@ -354,8 +370,25 @@ export default function AdminUsersScreen() {
                           </Text>
                         </View>
                       </View>
-                      <Text style={[styles.td, { flex: 1.0 }]}>{u.role}</Text>
-                      <View style={[styles.actions, { flex: 1.4 }]}>
+                                            <Text style={[styles.td, { flex: 1.0 }]}>{u.role}</Text>
+                      <View style={{ flex: 1.6, paddingRight: 12 }}>
+  {u.approval_status === 'pending' ? (
+    <View style={styles.approvalRow}>
+      <View style={[styles.pill, styles.pillPending]}>
+        <Text style={[styles.pillText, styles.pillTextPending]}>Pending</Text>
+      </View>
+      <TouchableOpacity style={styles.approveBtn} onPress={() => handleApprove(u)}>
+        <Text style={styles.btnText}>Approve</Text>
+      </TouchableOpacity>
+    </View>
+  ) : (
+    <View style={[styles.pill, styles.pillActive]}>
+      <Text style={[styles.pillText, styles.pillTextActive]}>Approved</Text>
+    </View>
+  )}
+</View>
+                      <View style={[styles.actions, { width: 170 }]}>
+                        
                         <TouchableOpacity style={styles.editBtn} onPress={() => openEdit(u)}>
                           <Text style={styles.btnText}>Edit</Text>
                         </TouchableOpacity>
@@ -534,6 +567,10 @@ const styles = StyleSheet.create({
   pillText: { fontSize: 13, fontWeight: '600' },
   pillTextActive: { color: '#065F46' },
   pillTextInactive: { color: '#991B1B' },
+  pillPending: { backgroundColor: '#FEF3C7' },
+  pillTextPending: { color: '#92400E' },
+  approveBtn: { backgroundColor: '#16A34A', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 6 },
+  approvalRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   actions: { flexDirection: 'row', gap: 8 },
   editBtn: { backgroundColor: '#0D6EFD', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 6 },
   deleteBtn: { backgroundColor: '#DC3545', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 6 },
