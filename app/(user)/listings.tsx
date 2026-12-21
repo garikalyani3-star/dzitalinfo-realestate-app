@@ -31,6 +31,9 @@ export interface PropertyItem {
   image1?: string | null;
   created_at?: string | null;
   uploaded_by?: string | null;
+  uploaded_by_mobile?: string | null;
+  owner_mobile?: string | null;
+  mobile?: string | null;
   user_role?: string | null;
   liked_by?: string | null;
   liked_by_with_role?: string | null;
@@ -164,7 +167,7 @@ export default function ListingsScreen() {
       }
     });
 
-    return visits
+    const visitRows = visits
       .map((visit, idx) => {
         const property = propertyMap.get(String(visit.property_id));
         if (!property) return null;
@@ -185,6 +188,7 @@ export default function ListingsScreen() {
             property.location,
             property.area,
             property.uploaded_by,
+            property.remarks,
             visit.user_name,
             visit.mobile_number,
             visit.details,
@@ -197,12 +201,49 @@ export default function ListingsScreen() {
         }
 
         return {
-          rowKey: `${visit.id ?? visit.property_id}-${idx}`,
+          rowKey: `visit-${visit.id ?? visit.property_id}-${idx}`,
           property,
           visit,
         };
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
+
+    const visitedIds = new Set(visits.map((v) => String(v.property_id)));
+    const mobileLeadRows = properties
+      .filter((p) => {
+        const idStr = String(p.id);
+        if (visitedIds.has(idStr)) return false;
+        const remark = toSafeText(p.remarks).toLowerCase();
+        if (!remark.includes('by visit mobile')) return false;
+
+        const uploader = toSafeText(p.uploaded_by).toLowerCase();
+        const ownerAllowed =
+          isAdmin || (Boolean(currentUser.username) && uploader === currentUser.username);
+        if (!ownerAllowed) return false;
+
+        if (q) {
+          const matched = [p.title, p.category, p.location, p.area, p.uploaded_by, p.remarks]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase()
+            .includes(q);
+          if (!matched) return false;
+        }
+        return true;
+      })
+      .map((property) => ({
+        rowKey: `mobile-${property.id}`,
+        property,
+        visit: {
+          property_id: property.id,
+          user_name: property.uploaded_by || '-',
+          mobile_number:
+            property.uploaded_by_mobile || property.owner_mobile || property.mobile || 'Not available',
+          details: property.remarks || '',
+        } as VisitRecord,
+      }));
+
+    return [...mobileLeadRows, ...visitRows];
   }, [
     properties,
     visits,
@@ -324,10 +365,6 @@ export default function ListingsScreen() {
                 rows.map(({ rowKey, property, visit }, idx) => {
                   const rawImage = property.image1 ? property.image1.replace(/\\/g, '/') : '';
                   const imageUrl = rawImage ? getUploadUrl(rawImage) : '';
-                  const uploaderLabel = property.uploaded_by
-                    ? `${property.uploaded_by}${property.user_role ? ` (${property.user_role})` : ''}`
-                    : 'Owner';
-
                   const remarkRaw = toSafeText(property.remarks);
                   const parsedRemarkVisit = parseVisitFromRemark(remarkRaw);
 
@@ -345,7 +382,11 @@ export default function ListingsScreen() {
 
                   const remarksOrNotes =
                     remarkRaw ||
-                    toSafeText(visit?.details || property.shortDesc || property.fullDesc, '-');
+                    (visit?.details
+                      ? `${toSafeText(visit.details)} - by schedule visit`
+                      : visit?.mobile_number
+                      ? `by visit mobile: ${toSafeText(visit.mobile_number)}`
+                      : '-');
 
                                    return (
                     <View key={rowKey} style={styles.row}>
@@ -379,12 +420,12 @@ export default function ListingsScreen() {
                       </View>
 
                       <View style={[styles.cell, styles.colDetails]}>
-  <Text style={styles.primaryText}>
-    {toSafeText(visit?.mobile_number, 'No Mobile')}
+  <Text style={styles.primaryText} numberOfLines={2}>
+    {remarksOrNotes}
   </Text>
-  <Text style={styles.subText}>
-    {toSafeText(visit?.details, '-')}
-  </Text>
+  {remarkRaw && !remarkRaw.toLowerCase().includes('by visit mobile') && visit?.mobile_number ? (
+    <Text style={styles.subText}>by visit mobile: {toSafeText(visit.mobile_number)}</Text>
+  ) : null}
 </View>
                     </View>
                   );
@@ -480,7 +521,7 @@ const styles = StyleSheet.create({
     borderColor: '#CBD5E1',
     borderRadius: 10,
     overflow: 'hidden',
-    width: 1000,
+    width: 960,
   },
   row: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: '#E2E8F0', alignItems: 'center' },
   headerRow: { backgroundColor: Theme.colors.primary },

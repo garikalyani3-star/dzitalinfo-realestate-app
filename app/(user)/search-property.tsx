@@ -269,21 +269,60 @@ export default function SearchPropertyScreen() {
     appliedFromDate,
     appliedToDate,
   ]);
+ const applyVisitMobileRemark = async (item: PropertyItem, saveToBackend = false) => {
+    const key = String(item.id);
+    const mobile = formatMobile(item);
+    const tag = `by visit mobile: ${mobile}`;
 
+    const current = toSafeText(remarksMap[key] ?? latestVisitMap[key] ?? item.remarks);
+    const nextRemark = current
+      ? current.toLowerCase().includes(tag.toLowerCase())
+        ? current
+        : `${current} | ${tag}`
+      : tag;
+
+    setRemarksMap((prev) => ({ ...prev, [key]: nextRemark }));
+    setProperties((prev) =>
+      prev.map((p) => (String(p.id) === key ? { ...p, remarks: nextRemark } : p))
+    );
+
+    if (saveToBackend) {
+      try {
+        setSavingRemarkId(key);
+        await apiRequest('/properties.php', {
+          method: 'POST',
+          body: {
+            action: 'update_remark',
+            property_id: item.id,
+            remarks: nextRemark,
+          },
+        });
+        setFeedback(`Saved "${tag}" for ${toSafeText(item.title, `#${key}`)}.`);
+      } catch {
+        setFeedback(`Updated remark locally for ${toSafeText(item.title, `#${key}`)}.`);
+      } finally {
+        setSavingRemarkId(null);
+      }
+    }
+  };
   const handleSaveRemark = async (item: PropertyItem) => {
     const key = String(item.id);
-    const value = toSafeText(remarksMap[key] ?? latestVisitMap[key]);
+    const value = toSafeText(remarksMap[key] ?? latestVisitMap[key] ?? item.remarks);
     try {
       setSavingRemarkId(key);
       setFeedback(null);
-      await apiRequest('/properties.php', {
+      const res: any = await apiRequest('/properties.php', {
         method: 'POST',
         body: {
           action: 'update_remark',
           property_id: item.id,
           remarks: value,
         },
-      }).catch(() => null);
+      });
+      if (res?.status === false || res?.success === false) {
+        setFeedback(res?.message || res?.error || 'DB remark update failed.');
+        return;
+      }
 
       setProperties((prev) =>
         prev.map((p) => (String(p.id) === key ? { ...p, remarks: value } : p))
@@ -333,8 +372,9 @@ export default function SearchPropertyScreen() {
       }
 
       const key = String(visitItem.id);
-      const summary = `Visit: ${visitDate.trim()} ${visitTime.trim()}${
-        visitDetails.trim() ? ` - ${visitDetails.trim()}` : ''
+      const detailsPart = visitDetails.trim();
+      const summary = `Visit: ${visitDate.trim()} ${visitTime.trim()} - by schedule visit${
+        detailsPart ? `: ${detailsPart}` : ''
       }`;
       setLatestVisitMap((prev) => ({ ...prev, [key]: summary }));
       setRemarksMap((prev) => ({ ...prev, [key]: summary }));
@@ -549,136 +589,108 @@ export default function SearchPropertyScreen() {
           </TouchableOpacity>
         </View>
       ) : (
-        <ScrollView
-          horizontal
-          contentContainerStyle={styles.tableWrap}
+                        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={styles.listWrap}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={() => loadProperties(true)} />
           }
         >
-          <View style={[styles.table, isAdmin && styles.tableAdmin]}>
-            <View style={[styles.row, styles.headerRow]}>
-              <Text style={[styles.cell, styles.colSno, styles.headerText]}>S.No</Text>
-              <Text style={[styles.cell, styles.colDate, styles.headerText]}>Date Time</Text>
-              <Text style={[styles.cell, styles.colNameMobile, styles.headerText]}>
-                Name & Mobile
-              </Text>
-              <Text style={[styles.cell, styles.colDetails, styles.headerText]}>
-                Property Details
-              </Text>
-              <Text style={[styles.cell, styles.colPurpose, styles.headerText]}>Purpose</Text>
-              <Text style={[styles.cell, styles.colRemarks, styles.headerText]}>Remarks</Text>
-              {isAdmin ? (
-                <Text style={[styles.cell, styles.colActions, styles.headerText]}>Actions</Text>
-              ) : null}
+          {filtered.length === 0 ? (
+            <View style={styles.center}>
+              <Text style={{ color: Theme.colors.textMuted }}>No matching properties found.</Text>
             </View>
+          ) : (
+            filtered.map((item) => {
+              const key = String(item.id);
+              const imgUrl = item.image1
+                ? getUploadUrl(String(item.image1).replace(/\\/g, '/'))
+                : '';
+              const title = toSafeText(item.title, 'Untitled Property');
 
-            {filtered.length === 0 ? (
-              <View style={styles.center}>
-                <Text style={{ color: Theme.colors.textMuted }}>No matching properties found.</Text>
-              </View>
-            ) : (
-              filtered.map((item, idx) => {
-                const key = String(item.id);
-                const imgUrl = item.image1
-                  ? getUploadUrl(String(item.image1).replace(/\\/g, '/'))
-                  : '';
-                const title = toSafeText(item.title, 'Untitled Property');
+              return (
+                <View key={key} style={styles.card}>
+                  {imgUrl ? (
+                    <TouchableOpacity
+                      activeOpacity={0.9}
+                      onPress={() => {
+                        setPreviewTitle(title);
+                        setPreviewUrl(imgUrl);
+                      }}
+                    >
+                      <Image source={{ uri: imgUrl }} style={styles.cardImage} resizeMode="cover" />
+                    </TouchableOpacity>
+                  ) : (
+                    <View style={[styles.cardImage, styles.noImg]}>
+                      <Ionicons name="home-outline" size={36} color="#94A3B8" />
+                    </View>
+                  )}
+                  <View style={styles.badge}>
+                    <Text style={styles.badgeText}>{item.category || 'Property'}</Text>
+                  </View>
 
-                return (
-                  <View key={key} style={styles.row}>
-                    <Text style={[styles.cell, styles.colSno]}>{idx + 1}</Text>
-                    <Text style={[styles.cell, styles.colDate]}>
-                      {toSafeText(item.created_at, '-')}
-                    </Text>
-
-                    <View style={[styles.cell, styles.colNameMobile]}>
-                      <Text style={styles.primaryText}>{formatUploadedBy(item)}</Text>
-                      <Text style={styles.subText}>{formatMobile(item)}</Text>
+                  <View style={styles.cardBody}>
+                    <View style={styles.titleRow}>
+                      <Text style={styles.cardTitle} numberOfLines={1}>{title}</Text>
+                      <Text style={styles.cardPrice}>₹{item.price ?? 'N/A'}</Text>
                     </View>
 
-                    <View style={[styles.cell, styles.colDetails, styles.detailsRow]}>
-                      {imgUrl ? (
-                        <TouchableOpacity
-                          onPress={() => {
-                            setPreviewTitle(title);
-                            setPreviewUrl(imgUrl);
-                          }}
-                        >
-                          <Image source={{ uri: imgUrl }} style={styles.thumb} resizeMode="cover" />
-                        </TouchableOpacity>
-                      ) : (
-                        <View style={[styles.thumb, styles.noImg]}>
-                          <Ionicons name="home-outline" size={20} color="#94A3B8" />
-                        </View>
-                      )}
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.primaryText} numberOfLines={1}>
-                          {title}
-                        </Text>
-                        <Text style={styles.subText}>
-                          {item.category || '-'} • {item.location || '-'}
-                          {item.area ? ` (${item.area})` : ''} • ₹{item.price ?? 'N/A'}
-                        </Text>
-                      </View>
+                    <View style={styles.metaRow}>
+                      <Ionicons name="location-outline" size={14} color="#64748B" />
+                      <Text style={styles.metaText} numberOfLines={1}>
+                        {item.location || '-'}{item.area ? ` (${item.area})` : ''}
+                      </Text>
                     </View>
 
-                    <View style={[styles.cell, styles.colPurpose, styles.purposeBox]}>
+                    <View style={styles.divider} />
+
+                    <View style={styles.metaRow}>
+                      <Ionicons name="person-outline" size={14} color="#64748B" />
+                      <Text style={styles.metaText}>
+                        {formatUploadedBy(item)} • {formatMobile(item)}
+                      </Text>
+                    </View>
+                    <View style={styles.metaRow}>
+                      <Ionicons name="time-outline" size={14} color="#64748B" />
+                      <Text style={styles.metaText}>{toSafeText(item.created_at, '-')}</Text>
+                    </View>
+
+                    <View style={styles.cardActions}>
                       <TouchableOpacity
-                        style={styles.verifyBtn}
-                        onPress={() => setVerifyItem(item)}
-                      >
-                        <Text style={styles.btnText}>Verify Mobile</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={styles.visitBtn}
-                        onPress={() => openScheduleVisit(item)}
-                      >
+  style={[styles.verifyBtn, styles.flexBtn]}
+  onPress={() => {
+    setVerifyItem(item);
+    applyVisitMobileRemark(item, false);
+  }}
+>
+  <Text style={styles.btnText}>Verify Mobile</Text>
+</TouchableOpacity>
+                      <TouchableOpacity style={[styles.visitBtn, styles.flexBtn]} onPress={() => openScheduleVisit(item)}>
                         <Text style={styles.btnText}>Schedule Visit</Text>
                       </TouchableOpacity>
                     </View>
 
-                    <View style={[styles.cell, styles.colRemarks, styles.remarksBox]}>
+                    <View style={styles.remarksRow}>
                       <TextInput
                         style={styles.remarkInput}
                         placeholder="Enter remark..."
                         value={remarksMap[key] ?? latestVisitMap[key] ?? ''}
-                        onChangeText={(val) =>
-                          setRemarksMap((prev) => ({ ...prev, [key]: val }))
-                        }
+                        onChangeText={(val) => setRemarksMap((prev) => ({ ...prev, [key]: val }))}
                       />
                       <TouchableOpacity
                         style={styles.saveBtn}
                         disabled={savingRemarkId === key}
                         onPress={() => handleSaveRemark(item)}
                       >
-                        <Text style={styles.btnText}>
-                          {savingRemarkId === key ? '...' : 'Save'}
-                        </Text>
+                        <Text style={styles.btnText}>{savingRemarkId === key ? '...' : 'Save'}</Text>
                       </TouchableOpacity>
                     </View>
 
-                    {isAdmin ? (
-                      <View style={[styles.cell, styles.colActions, styles.actionsBox]}>
-                        <TouchableOpacity style={styles.editBtn} onPress={() => openEditModal(item)}>
-                          <Text style={styles.btnText}>Edit</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={styles.deleteBtn}
-                          disabled={deletingId === key}
-                          onPress={() => handleDeleteProperty(item)}
-                        >
-                          <Text style={styles.btnText}>
-                            {deletingId === key ? '...' : 'Delete'}
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
-                    ) : null}
                   </View>
-                );
-              })
-            )}
-          </View>
+                </View>
+              );
+            })
+          )}
         </ScrollView>
       )}
 
@@ -719,8 +731,17 @@ export default function SearchPropertyScreen() {
               Uploaded By: {verifyItem ? formatUploadedBy(verifyItem) : 'Owner'}
             </Text>
             <Text style={styles.phoneText}>{verifyItem ? formatMobile(verifyItem) : ''}</Text>
-            <TouchableOpacity style={styles.darkBtn} onPress={() => setVerifyItem(null)}>
-              <Text style={styles.btnText}>Close</Text>
+           <TouchableOpacity
+              style={styles.darkBtn}
+              onPress={() => {
+                const current = verifyItem;
+                setVerifyItem(null);
+                if (current) {
+                  void applyVisitMobileRemark(current, true);
+                }
+              }}
+            >
+              <Text style={styles.btnText}>Close & Save Remark</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -998,8 +1019,9 @@ const styles = StyleSheet.create({
   chipActive: { backgroundColor: Theme.colors.primary },
   chipText: { color: '#0F172A', fontWeight: '600', fontSize: 12 },
   chipTextActive: { color: '#FFF' },
-  dateFilterWrap: {
+    dateFilterWrap: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingBottom: 10,
@@ -1097,7 +1119,52 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: 6,
   },
-  actionsBox: { flexDirection: 'row', gap: 6, alignItems: 'center' },
+      listWrap: { padding: 16, paddingBottom: 32, gap: 16 },
+  card: {
+    backgroundColor: '#FFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  cardImage: { width: '100%', height: 180 },
+  badge: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+    backgroundColor: 'rgba(15,23,42,0.75)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  badgeText: { color: '#FFF', fontSize: 11, fontWeight: '700' },
+  cardBody: { padding: 14, gap: 8 },
+  titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  cardTitle: { flex: 1, fontSize: 16, fontWeight: '800', color: Theme.colors.text },
+  cardPrice: { fontSize: 16, fontWeight: '800', color: '#2563EB' },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  metaText: { flex: 1, fontSize: 12, color: Theme.colors.textMuted },
+  divider: { height: 1, backgroundColor: '#E2E8F0', marginVertical: 2 },
+  cardActions: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  flexBtn: { flex: 1, alignItems: 'center', paddingVertical: 9 },
+  remarksRow: { flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 4 },
+  compactSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    gap: 6,
+    minWidth: 140,
+  },
+  compactSearchInput: { flex: 1, paddingVertical: 7, fontSize: 12, color: Theme.colors.text },
   editBtn: {
     backgroundColor: '#0284C7',
     paddingHorizontal: 10,

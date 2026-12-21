@@ -9,7 +9,8 @@ export const ENDPOINTS: Record<string, string> = {
   ENQUIRY: '/enquiry.php',
   UPLOAD_PROPERTY: '/upload_property.php',
   ADMIN_USERS: '/users.php',
-  LIKE_PROPERTY: '/like_property.php', // Server lo file name admin_users.php aithe '/admin_users.php' pettandi
+  LIKE_PROPERTY: '/like_property.php',
+  VISITS: '/visits.php', // Server lo file name admin_users.php aithe '/admin_users.php' pettandi
 };
 
 export function getApiUrl(endpoint: string): string {

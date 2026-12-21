@@ -385,6 +385,8 @@ if (!isAdmin) {
               placeholder="Search..."
               value={searchText}
               onChangeText={setSearchText}
+                            returnKeyType="search"
+              onSubmitEditing={() => setAppliedSearch(searchText.trim())}
             />
 
             <TouchableOpacity
@@ -435,72 +437,60 @@ if (!isAdmin) {
               <Text style={styles.emptyText}>No matching properties found.</Text>
             </View>
           ) : (
-            <ScrollView horizontal showsHorizontalScrollIndicator>
-              <View style={styles.table}>
-                <View style={[styles.tableRow, styles.tableHeaderRow]}>
-                  <Text style={[styles.tableCell, styles.colSno, styles.tableHeaderText]}>S.No</Text>
-                  <Text style={[styles.tableCell, styles.colId, styles.tableHeaderText]}>ID</Text>
-                  <Text style={[styles.tableCell, styles.colDate, styles.tableHeaderText]}>Created At</Text>
-                  <Text style={[styles.tableCell, styles.colDetails, styles.tableHeaderText]}>
-                    Property Details
-                  </Text>
-                </View>
+                        <View style={styles.cardList}>
+              {filteredData.map((item, idx) => {
+                const rawImage =
+                  typeof item?.image1 === 'string' ? item.image1.split('\\').join('/') : '';
+                const imageUrl = rawImage ? getUploadUrl(rawImage) : '';
+                const displayTitle = toSafeText(item?.title, 'Property');
+                const displayCategory = toSafeText(item?.category, 'General');
+                const displayArea = toSafeText(item?.area);
+                const displayLocText = toSafeText(item?.location);
+                const displayLoc = [displayLocText, displayArea].filter(Boolean).join(', ') || '-';
+                const priceText = toSafeText(item?.price);
+                const displayPrice = priceText ? `₹${priceText}` : 'N/A';
+                const createdText = toSafeText(item?.created_at, '-');
+                const uploaderName =
+                  toSafeText(item?.uploaded_by) ||
+                  toSafeText(item?.created_by) ||
+                  toSafeText(item?.user_name) ||
+                  '-';
+                const roleSuffix =
+                  getActiveUploader().role.toLowerCase() === 'admin' && item?.user_role
+                    ? ` (${toSafeText(item.user_role)})`
+                    : '';
+                const itemId = toSafeText(item?.id, String(idx));
 
-                {filteredData.map((item, idx) => {
-                  const rawImage =
-                    typeof item?.image1 === 'string' ? item.image1.split('\\').join('/') : '';
-                  const imageUrl = rawImage ? getUploadUrl(rawImage) : '';
-                  const displayTitle = toSafeText(item?.title, 'Property');
-                  const displayCategory = toSafeText(item?.category, 'General');
-                  const displayArea = toSafeText(item?.area);
-                  const displayLocText = toSafeText(item?.location);
-                  const displayLoc = [displayArea, displayLocText].filter(Boolean).join(', ') || '-';
-                  const priceText = toSafeText(item?.price);
-                  const displayPrice = priceText ? `₹${priceText}` : 'N/A';
-                  const createdText = toSafeText(item?.created_at, '-');
-                  const uploaderName =
-                    toSafeText(item?.uploaded_by) ||
-                    toSafeText(item?.created_by) ||
-                    toSafeText(item?.user_name) ||
-                    '-';
-                  const roleSuffix =
-                    getActiveUploader().role.toLowerCase() === 'admin' && item?.user_role
-                      ? ` (${toSafeText(item.user_role)})`
-                      : '';
-                  const itemId = toSafeText(item?.id, String(idx));
-
-                  return (
-                    <View key={`${itemId}-${idx}`} style={styles.tableRow}>
-                      <Text style={[styles.tableCell, styles.colSno, styles.cellText]}>{idx + 1}</Text>
-                      <Text style={[styles.tableCell, styles.colId, styles.cellText]}>{itemId}</Text>
-                      <Text style={[styles.tableCell, styles.colDate, styles.cellMuted]}>
-                        {createdText}
-                      </Text>
-                      <View style={[styles.tableCell, styles.colDetails, styles.detailsCell]}>
-                        {imageUrl ? (
-                          <Image source={{ uri: imageUrl }} style={styles.tableThumb} resizeMode="cover" />
-                        ) : (
-                          <View style={[styles.tableThumb, styles.noThumb]}>
-                            <Text style={styles.noThumbText}>-</Text>
-                          </View>
-                        )}
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.cellBold} numberOfLines={1}>
-                            {displayTitle}
-                          </Text>
-                          <Text style={styles.cellMuted} numberOfLines={1}>
-                            {displayCategory} • {displayPrice} • {displayLoc}
-                          </Text>
-                          <Text style={styles.cellMuted} numberOfLines={1}>
-                            Uploaded by: {`${uploaderName}${roleSuffix}`}
-                          </Text>
+                return (
+                  <View key={`${itemId}-${idx}`} style={styles.propCard}>
+                    <View>
+                      {imageUrl ? (
+                        <Image source={{ uri: imageUrl }} style={styles.propCardImage} resizeMode="cover" />
+                      ) : (
+                        <View style={[styles.propCardImage, styles.noThumb]}>
+                          <Text style={styles.noThumbText}>No Image</Text>
                         </View>
+                      )}
+                      <View style={styles.propBadge}>
+                        <Text style={styles.propBadgeText}>{displayCategory}</Text>
                       </View>
                     </View>
-                  );
-                })}
-              </View>
-            </ScrollView>
+
+                    <View style={styles.propBody}>
+                      <View style={styles.propTitleRow}>
+                        <Text style={styles.propTitle} numberOfLines={1}>{displayTitle}</Text>
+                        <Text style={styles.propPrice}>{displayPrice}</Text>
+                      </View>
+                      <Text style={styles.propMeta} numberOfLines={1}>📍 {displayLoc}</Text>
+                      <View style={styles.propDivider} />
+                      <Text style={styles.propMeta}>👤 {`${uploaderName}${roleSuffix}`}</Text>
+                      <Text style={styles.propMeta}>🕒 {createdText}</Text>
+                      <Text style={styles.propId}>ID: {itemId}</Text>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
           )}
         </View>
       </ScrollView>
@@ -863,4 +853,47 @@ const styles = StyleSheet.create({
   cellText: { fontSize: 12, color: Theme.colors.text },
   cellBold: { fontSize: 12, fontWeight: '700', color: Theme.colors.text },
   cellMuted: { fontSize: 11, color: '#64748B' },
+    cardList: { gap: 14 },
+    propCard: {
+    backgroundColor: '#FFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+    width: '100%',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  propCardImage: { width: '100%', height: 180, backgroundColor: '#F1F5F9' },
+  propBadge: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+    backgroundColor: 'rgba(15,23,42,0.75)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  propBadgeText: { color: '#FFF', fontSize: 11, fontWeight: '700' },
+  propBody: { padding: 14, gap: 6 },
+  propTitleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  propTitle: { flex: 1, fontSize: 16, fontWeight: '800', color: Theme.colors.text },
+  propPrice: { fontSize: 16, fontWeight: '800', color: '#2563EB' },
+  propMeta: { fontSize: 12, color: '#64748B' },
+  propDivider: { height: 1, backgroundColor: '#E2E8F0', marginVertical: 2 },
+  propId: { fontSize: 11, color: '#94A3B8' },
+  searchInput: {
+    minWidth: 160,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    fontSize: 12,
+    backgroundColor: '#FFF',
+    color: Theme.colors.text,
+  },
 });
