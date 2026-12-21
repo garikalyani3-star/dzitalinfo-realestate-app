@@ -12,7 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { apiRequest } from '../../config/api';
 
-const TARGET_DASHBOARD_ROUTE = '/(user)/listings';
+const TARGET_DASHBOARD_ROUTE = '/(executive)/dashboard';
 const LOGGED_IN_USER_KEY = 'loggedInUser';
 const TEST_OTP = '1234';
 

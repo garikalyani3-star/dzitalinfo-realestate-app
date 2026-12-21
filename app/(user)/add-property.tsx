@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -106,6 +106,12 @@ export default function AddPropertyScreen() {
     const [showForm, setShowForm] = useState(false);
 
   const [uploadedData, setUploadedData] = useState<UploadedPropertyRecord[]>([]);
+  const [searchText, setSearchText] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [appliedFromDate, setAppliedFromDate] = useState('');
+  const [appliedToDate, setAppliedToDate] = useState('');
   const [loadingData, setLoadingData] = useState<boolean>(true);
   const [dataError, setDataError] = useState<string | null>(null);
 
@@ -182,6 +188,34 @@ if (!isAdmin) {
   useEffect(() => {
     fetchUploadedPropertyData();
   }, []);
+
+  const filteredData = useMemo(() => {
+    const q = appliedSearch.trim().toLowerCase();
+    return uploadedData.filter((item) => {
+      const createdYmd = toSafeText(item?.created_at).slice(0, 10);
+      if (appliedFromDate && (!createdYmd || createdYmd < appliedFromDate)) return false;
+      if (appliedToDate && (!createdYmd || createdYmd > appliedToDate)) return false;
+      if (!q) return true;
+
+      const haystack = [
+        item?.id,
+        item?.title,
+        item?.category,
+        item?.price,
+        item?.location,
+        item?.area,
+        item?.uploaded_by,
+        item?.created_by,
+        item?.user_name,
+        item?.created_at,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+
+      return haystack.includes(q);
+    });
+  }, [uploadedData, appliedSearch, appliedFromDate, appliedToDate]);
 
   const handlePickImage = async () => {
     try {
@@ -301,10 +335,88 @@ if (!isAdmin) {
 
         <View style={styles.sectionCard}>
           <View style={styles.rowBetween}>
-            <Text style={styles.sectionTitle}>My Properties ({uploadedData.length})</Text>
+            <Text style={styles.sectionTitle}>My Properties ({filteredData.length})</Text>
             <TouchableOpacity style={styles.smallBtn} onPress={fetchUploadedPropertyData}>
               <Text style={styles.smallBtnText}>Refresh</Text>
             </TouchableOpacity>
+          </View>
+
+          <View style={styles.filterRow}>
+            <View style={styles.dateBox}>
+              <Text style={styles.dateLabel}>From</Text>
+              {Platform.OS === 'web' ? (
+                React.createElement('input', {
+                  type: 'date',
+                  value: fromDate,
+                  onChange: (e: any) => setFromDate(e.target.value || ''),
+                  style: { border: 'none', background: 'transparent', fontSize: 12, color: '#0F172A' },
+                })
+              ) : (
+                <TextInput
+                  style={styles.dateInput}
+                  placeholder="YYYY-MM-DD"
+                  value={fromDate}
+                  onChangeText={setFromDate}
+                />
+              )}
+            </View>
+
+            <View style={styles.dateBox}>
+              <Text style={styles.dateLabel}>To</Text>
+              {Platform.OS === 'web' ? (
+                React.createElement('input', {
+                  type: 'date',
+                  value: toDate,
+                  onChange: (e: any) => setToDate(e.target.value || ''),
+                  style: { border: 'none', background: 'transparent', fontSize: 12, color: '#0F172A' },
+                })
+              ) : (
+                <TextInput
+                  style={styles.dateInput}
+                  placeholder="YYYY-MM-DD"
+                  value={toDate}
+                  onChangeText={setToDate}
+                />
+              )}
+            </View>
+
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search..."
+              value={searchText}
+              onChangeText={setSearchText}
+            />
+
+            <TouchableOpacity
+              style={styles.smallBtn}
+              onPress={() => {
+                if (fromDate && toDate && fromDate > toDate) {
+                  Alert.alert('Invalid Date', 'From date cannot be greater than To date.');
+                  return;
+                }
+                setAppliedFromDate(fromDate.trim());
+                setAppliedToDate(toDate.trim());
+                setAppliedSearch(searchText.trim());
+              }}
+            >
+              <Text style={styles.smallBtnText}>Search</Text>
+            </TouchableOpacity>
+
+            {fromDate || toDate || searchText || appliedFromDate || appliedToDate || appliedSearch ? (
+              <TouchableOpacity
+                style={styles.clearBtn}
+                onPress={() => {
+                  setFromDate('');
+                  setToDate('');
+                  setSearchText('');
+                  setAppliedFromDate('');
+                  setAppliedToDate('');
+                  setAppliedSearch('');
+                }}
+              >
+                <Text style={styles.clearBtnText}>Clear</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
 
           {loadingData ? (
@@ -318,54 +430,77 @@ if (!isAdmin) {
                 <Text style={styles.smallBtnText}>Retry</Text>
               </TouchableOpacity>
             </View>
-          ) : uploadedData.length === 0 ? (
+          ) : filteredData.length === 0 ? (
             <View style={styles.centerState}>
-              <Text style={styles.emptyText}>No properties uploaded by you yet.</Text>
+              <Text style={styles.emptyText}>No matching properties found.</Text>
             </View>
           ) : (
-            uploadedData.map((item, idx) => {
-              const rawImage =
-                typeof item?.image1 === 'string' ? item.image1.split('\\').join('/') : '';
-              const imageUrl = rawImage ? getUploadUrl(rawImage) : '';
-              const displayTitle = toSafeText(item?.title, 'Property');
-              const displayCategory = toSafeText(item?.category, 'General');
-              const displayArea = toSafeText(item?.area);
-              const displayLocText = toSafeText(item?.location);
-              const displayLoc = [displayArea, displayLocText].filter(Boolean).join(', ');
-              const priceText = toSafeText(item?.price);
-              const displayPrice = priceText ? `₹${priceText}` : 'N/A';
-              const createdText = toSafeText(item?.created_at);
-              const uploaderName =
-                toSafeText(item?.uploaded_by) ||
-                toSafeText(item?.created_by) ||
-                toSafeText(item?.user_name);
-              const itemId = toSafeText(item?.id, String(idx));
-
-              return (
-                <View key={`${itemId}-${idx}`} style={styles.itemCard}>
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.itemTitle}>
-                      {displayTitle} (ID: {itemId})
-                    </Text>
-                    <Text style={styles.badgeText}>{displayCategory}</Text>
-                  </View>
-                  <Text style={styles.itemMeta}>Price: {displayPrice}</Text>
-                  {displayLoc ? <Text style={styles.itemMeta}>Location: {displayLoc}</Text> : null}
-                  {uploaderName ? (
-  <Text style={styles.itemMeta}>
-    Uploaded by: {uploaderName}
-    {getActiveUploader().role.toLowerCase() === 'admin' && item?.user_role
-      ? ` (${toSafeText(item.user_role)})`
-      : ''}
-  </Text>
-) : null}
-                  {imageUrl ? (
-                    <Image source={{ uri: imageUrl }} style={styles.recordImage} resizeMode="cover" />
-                  ) : null}
-                  {createdText ? <Text style={styles.itemTime}>{createdText}</Text> : null}
+            <ScrollView horizontal showsHorizontalScrollIndicator>
+              <View style={styles.table}>
+                <View style={[styles.tableRow, styles.tableHeaderRow]}>
+                  <Text style={[styles.tableCell, styles.colSno, styles.tableHeaderText]}>S.No</Text>
+                  <Text style={[styles.tableCell, styles.colId, styles.tableHeaderText]}>ID</Text>
+                  <Text style={[styles.tableCell, styles.colDate, styles.tableHeaderText]}>Created At</Text>
+                  <Text style={[styles.tableCell, styles.colDetails, styles.tableHeaderText]}>
+                    Property Details
+                  </Text>
                 </View>
-              );
-            })
+
+                {filteredData.map((item, idx) => {
+                  const rawImage =
+                    typeof item?.image1 === 'string' ? item.image1.split('\\').join('/') : '';
+                  const imageUrl = rawImage ? getUploadUrl(rawImage) : '';
+                  const displayTitle = toSafeText(item?.title, 'Property');
+                  const displayCategory = toSafeText(item?.category, 'General');
+                  const displayArea = toSafeText(item?.area);
+                  const displayLocText = toSafeText(item?.location);
+                  const displayLoc = [displayArea, displayLocText].filter(Boolean).join(', ') || '-';
+                  const priceText = toSafeText(item?.price);
+                  const displayPrice = priceText ? `₹${priceText}` : 'N/A';
+                  const createdText = toSafeText(item?.created_at, '-');
+                  const uploaderName =
+                    toSafeText(item?.uploaded_by) ||
+                    toSafeText(item?.created_by) ||
+                    toSafeText(item?.user_name) ||
+                    '-';
+                  const roleSuffix =
+                    getActiveUploader().role.toLowerCase() === 'admin' && item?.user_role
+                      ? ` (${toSafeText(item.user_role)})`
+                      : '';
+                  const itemId = toSafeText(item?.id, String(idx));
+
+                  return (
+                    <View key={`${itemId}-${idx}`} style={styles.tableRow}>
+                      <Text style={[styles.tableCell, styles.colSno, styles.cellText]}>{idx + 1}</Text>
+                      <Text style={[styles.tableCell, styles.colId, styles.cellText]}>{itemId}</Text>
+                      <Text style={[styles.tableCell, styles.colDate, styles.cellMuted]}>
+                        {createdText}
+                      </Text>
+                      <View style={[styles.tableCell, styles.colDetails, styles.detailsCell]}>
+                        {imageUrl ? (
+                          <Image source={{ uri: imageUrl }} style={styles.tableThumb} resizeMode="cover" />
+                        ) : (
+                          <View style={[styles.tableThumb, styles.noThumb]}>
+                            <Text style={styles.noThumbText}>-</Text>
+                          </View>
+                        )}
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.cellBold} numberOfLines={1}>
+                            {displayTitle}
+                          </Text>
+                          <Text style={styles.cellMuted} numberOfLines={1}>
+                            {displayCategory} • {displayPrice} • {displayLoc}
+                          </Text>
+                          <Text style={styles.cellMuted} numberOfLines={1}>
+                            Uploaded by: {`${uploaderName}${roleSuffix}`}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            </ScrollView>
           )}
         </View>
       </ScrollView>
@@ -664,4 +799,68 @@ const styles = StyleSheet.create({
   itemMeta: { fontSize: 12, color: Theme.colors.textMuted },
   recordImage: { width: '100%', height: 110, borderRadius: 8, marginTop: 6 },
   itemTime: { fontSize: 11, color: '#94A3B8', marginTop: 2 },
+ filterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  dateBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    backgroundColor: '#FFF',
+    gap: 6,
+  },
+  dateLabel: { fontSize: 12, fontWeight: '700', color: '#334155' },
+  dateInput: { width: 105, fontSize: 12, color: Theme.colors.text, paddingVertical: 2 },
+  clearBtn: {
+    backgroundColor: '#E2E8F0',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  clearBtnText: { fontSize: 12, fontWeight: '700', color: '#0F172A' },
+  table: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: '#FFF',
+    minWidth: 820,
+  },
+  tableRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  tableHeaderRow: {
+    backgroundColor: Theme.colors.primary,
+  },
+  tableHeaderText: {
+    color: '#FFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  tableCell: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    justifyContent: 'center',
+  },
+  colSno: { width: 65 },
+  colId: { width: 70 },
+  colDate: { width: 165 },
+  colDetails: { width: 520 },
+  detailsCell: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  tableThumb: { width: 56, height: 42, borderRadius: 6, backgroundColor: '#F1F5F9' },
+  noThumb: { alignItems: 'center', justifyContent: 'center' },
+  noThumbText: { color: '#94A3B8', fontSize: 12 },
+  cellText: { fontSize: 12, color: Theme.colors.text },
+  cellBold: { fontSize: 12, fontWeight: '700', color: Theme.colors.text },
+  cellMuted: { fontSize: 11, color: '#64748B' },
 });

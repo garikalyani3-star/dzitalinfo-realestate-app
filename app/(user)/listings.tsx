@@ -102,6 +102,11 @@ export default function ListingsScreen() {
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [appliedFromDate, setAppliedFromDate] = useState('');
+  const [appliedToDate, setAppliedToDate] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
 
   const currentUser = getLoggedInUser();
   const isAdmin = currentUser.role === 'admin';
@@ -150,9 +155,8 @@ export default function ListingsScreen() {
   }, []);
 
    const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = appliedSearch.trim().toLowerCase();
 
-    // Properties ni ID tho quick lookup kosam Map lo pettukondi
     const propertyMap = new Map<string, PropertyItem>();
     properties.forEach((p) => {
       if (p?.id !== undefined && p?.id !== null) {
@@ -160,7 +164,6 @@ export default function ListingsScreen() {
       }
     });
 
-    // Visits array ni loop cheyandi (so okate property ki multiple visits unna anni vasthayi)
     return visits
       .map((visit, idx) => {
         const property = propertyMap.get(String(visit.property_id));
@@ -170,6 +173,10 @@ export default function ListingsScreen() {
         const ownerAllowed =
           isAdmin || (Boolean(currentUser.username) && uploader === currentUser.username);
         if (!ownerAllowed) return null;
+
+        const visitYmd = toSafeText(visit?.visit_date || property.visit_date).slice(0, 10);
+        if (appliedFromDate && (!visitYmd || visitYmd < appliedFromDate)) return null;
+        if (appliedToDate && (!visitYmd || visitYmd > appliedToDate)) return null;
 
         if (q) {
           const matched = [
@@ -196,7 +203,15 @@ export default function ListingsScreen() {
         };
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
-  }, [properties, visits, search, isAdmin, currentUser.username]);
+  }, [
+    properties,
+    visits,
+    appliedSearch,
+    appliedFromDate,
+    appliedToDate,
+    isAdmin,
+    currentUser.username,
+  ]);
   return (
     <SafeAreaView style={styles.container}>
            <Header
@@ -208,14 +223,63 @@ export default function ListingsScreen() {
         }
       />
 
-      <View style={styles.searchBox}>
-        <Ionicons name="search" size={18} color="#64748B" />
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search property, booked by, location, remarks..."
-          value={search}
-          onChangeText={setSearch}
-        />
+      <View style={styles.filterBar}>
+        <View style={styles.dateBox}>
+          <Text style={styles.dateLabel}>From</Text>
+          <TextInput
+            style={styles.dateInput}
+            placeholder="YYYY-MM-DD"
+            value={fromDate}
+            onChangeText={setFromDate}
+          />
+        </View>
+
+        <View style={styles.dateBox}>
+          <Text style={styles.dateLabel}>To</Text>
+          <TextInput
+            style={styles.dateInput}
+            placeholder="YYYY-MM-DD"
+            value={toDate}
+            onChangeText={setToDate}
+          />
+        </View>
+
+        <View style={styles.inlineSearchBox}>
+          <Ionicons name="search" size={16} color="#64748B" />
+          <TextInput
+            style={styles.inlineSearchInput}
+            placeholder="Search..."
+            value={search}
+            onChangeText={setSearch}
+          />
+        </View>
+
+        <TouchableOpacity
+          style={styles.submitBtn}
+          onPress={() => {
+            setAppliedFromDate(fromDate.trim());
+            setAppliedToDate(toDate.trim());
+            setAppliedSearch(search.trim());
+          }}
+        >
+          <Text style={styles.solidBtnText}>Search</Text>
+        </TouchableOpacity>
+
+        {fromDate || toDate || search || appliedFromDate || appliedToDate || appliedSearch ? (
+          <TouchableOpacity
+            style={styles.clearBtn}
+            onPress={() => {
+              setFromDate('');
+              setToDate('');
+              setSearch('');
+              setAppliedFromDate('');
+              setAppliedToDate('');
+              setAppliedSearch('');
+            }}
+          >
+            <Text style={styles.clearBtnText}>Clear</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       {loading ? (
@@ -348,6 +412,53 @@ const styles = StyleSheet.create({
     borderColor: Theme.colors.border,
   },
   searchInput: { flex: 1, paddingVertical: 11, marginLeft: 8, fontSize: 14 },
+  filterBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 12,
+    marginBottom: 10,
+  },
+  dateBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFF',
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    gap: 6,
+  },
+  dateLabel: { fontSize: 12, fontWeight: '700', color: '#334155' },
+  dateInput: { width: 105, paddingVertical: 8, fontSize: 12, color: Theme.colors.text },
+  inlineSearchBox: {
+    flex: 1,
+    minWidth: 160,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFF',
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    gap: 6,
+  },
+  inlineSearchInput: { flex: 1, paddingVertical: 8, fontSize: 13, color: Theme.colors.text },
+  submitBtn: {
+    backgroundColor: Theme.colors.primary,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  clearBtn: {
+    backgroundColor: '#E2E8F0',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  clearBtnText: { color: '#0F172A', fontWeight: '700', fontSize: 12 },
   chipRow: { flexDirection: 'row', paddingHorizontal: 16, gap: 8, marginBottom: 10, flexWrap: 'wrap' },
   chip: {
     paddingHorizontal: 12,

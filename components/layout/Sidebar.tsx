@@ -78,6 +78,7 @@ export function Sidebar() {
               </TouchableOpacity>
             </View>
 
+            {/* 1. Dashboard */}
             <TouchableOpacity style={styles.item} onPress={() => nav('/(executive)/dashboard')}>
               <View style={[styles.iconWrap, { backgroundColor: '#EFF6FF' }]}>
                 <Ionicons name="grid-outline" size={18} color={Theme.colors.primary} />
@@ -85,6 +86,7 @@ export function Sidebar() {
               <Text style={styles.itemText}>Dashboard</Text>
             </TouchableOpacity>
 
+            {/* 2. Master -> Users (admin only), User Registration */}
             <TouchableOpacity style={styles.item} onPress={() => setMasterOpen(!masterOpen)}>
               <View style={[styles.iconWrap, { backgroundColor: '#FEF3C7' }]}>
                 <Ionicons name="folder-open-outline" size={18} color="#D97706" />
@@ -99,67 +101,67 @@ export function Sidebar() {
 
             {masterOpen && (
               <View style={styles.subMenu}>
-                <TouchableOpacity style={styles.subItem} onPress={() => nav('/(auth)/register')}>
-                  <Text style={styles.subText}>• User Registration</Text>
-                </TouchableOpacity>
                 {isAdmin && (
                   <TouchableOpacity style={styles.subItem} onPress={() => nav('/(user)/users')}>
                     <Text style={styles.subText}>• Users</Text>
                   </TouchableOpacity>
                 )}
-                <TouchableOpacity style={styles.subItem} onPress={() => nav('/(auth)/exec-kyc')}>
-                  <Text style={styles.subText}>• Executive KYC Setup</Text>
+                <TouchableOpacity style={styles.subItem} onPress={() => nav('/(auth)/register')}>
+                  <Text style={styles.subText}>• User Registration</Text>
                 </TouchableOpacity>
               </View>
             )}
 
-            <Text style={styles.sectionLabel}>USER PANEL</Text>
-            <TouchableOpacity style={styles.item} onPress={() => nav('/(user)/listings')}>
-              <View style={[styles.iconWrap, { backgroundColor: Theme.colors.accentLight }]}>
-                <Ionicons name="search-outline" size={18} color={Theme.colors.accent} />
-              </View>
-              <Text style={styles.itemText}>My Leads</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.item} onPress={() => nav('/(user)/add-property')}>
-              <View style={[styles.iconWrap, { backgroundColor: Theme.colors.accentLight }]}>
-                <Ionicons name="add-circle-outline" size={18} color={Theme.colors.accent} />
-              </View>
-              <Text style={styles.itemText}>My Property</Text>
-            </TouchableOpacity>
+            {/* 3. Search Property */}
             <TouchableOpacity style={styles.item} onPress={() => nav('/(user)/search-property')}>
               <View style={[styles.iconWrap, { backgroundColor: Theme.colors.accentLight }]}>
                 <Ionicons name="search-outline" size={18} color={Theme.colors.accent} />
               </View>
               <Text style={styles.itemText}>Search Property</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.item} onPress={() => nav('/(user)/profile')}>
+
+            {/* 4. My Property */}
+            <TouchableOpacity style={styles.item} onPress={() => nav('/(user)/add-property')}>
               <View style={[styles.iconWrap, { backgroundColor: Theme.colors.accentLight }]}>
-                <Ionicons name="person-outline" size={18} color={Theme.colors.accent} />
+                <Ionicons name="add-circle-outline" size={18} color={Theme.colors.accent} />
               </View>
-              <Text style={styles.itemText}>Profile Update</Text>
+              <Text style={styles.itemText}>My Property</Text>
             </TouchableOpacity>
 
-            <Text style={styles.sectionLabel}>EXECUTIVE PANEL</Text>
-            <TouchableOpacity style={styles.item} onPress={() => nav('/(executive)/dashboard')}>
-              <View style={[styles.iconWrap, { backgroundColor: '#F3E8FF' }]}>
-                <Ionicons name="stats-chart-outline" size={18} color="#7C3AED" />
+            {/* 5. My Leads */}
+            <TouchableOpacity style={styles.item} onPress={() => nav('/(user)/listings')}>
+              <View style={[styles.iconWrap, { backgroundColor: Theme.colors.accentLight }]}>
+                <Ionicons name="people-outline" size={18} color={Theme.colors.accent} />
               </View>
-              <Text style={styles.itemText}>Exec Dashboard</Text>
+              <Text style={styles.itemText}>My Leads</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.item} onPress={() => nav('/(executive)/verify-property')}>
-              <View style={[styles.iconWrap, { backgroundColor: '#F3E8FF' }]}>
-                <Ionicons name="shield-checkmark-outline" size={18} color="#7C3AED" />
-              </View>
-              <Text style={styles.itemText}>Field Add & Verify</Text>
-            </TouchableOpacity>
+
+            {/* 6. Sales */}
             <TouchableOpacity style={styles.item} onPress={() => nav('/(executive)/manage-listings')}>
               <View style={[styles.iconWrap, { backgroundColor: '#F3E8FF' }]}>
-                <Ionicons name="list-outline" size={18} color="#7C3AED" />
+                <Ionicons name="trending-up-outline" size={18} color="#7C3AED" />
               </View>
-              <Text style={styles.itemText}>Manage Listings & Leads</Text>
+              <Text style={styles.itemText}>Sales</Text>
+            </TouchableOpacity>
+
+            {/* 7. Payments and Reports */}
+            <TouchableOpacity style={styles.item} onPress={() => nav('/(executive)/verify-property')}>
+              <View style={[styles.iconWrap, { backgroundColor: '#ECFDF5' }]}>
+                <Ionicons name="document-text-outline" size={18} color="#059669" />
+              </View>
+              <Text style={styles.itemText}>Payments and Reports</Text>
+            </TouchableOpacity>
+
+            {/* 8. My Incentives */}
+            <TouchableOpacity style={styles.item} onPress={() => nav('/(user)/profile')}>
+              <View style={[styles.iconWrap, { backgroundColor: '#FFF7ED' }]}>
+                <Ionicons name="trophy-outline" size={18} color="#EA580C" />
+              </View>
+              <Text style={styles.itemText}>My Incentives</Text>
             </TouchableOpacity>
           </ScrollView>
 
+          {/* 9. Logout */}
           <View style={styles.logoutSection}>
             <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
               <Ionicons name="log-out-outline" size={20} color="#DC2626" />
@@ -224,15 +226,6 @@ const styles = StyleSheet.create({
   },
   subItem: { paddingVertical: 8 },
   subText: { color: Theme.colors.textMuted, fontSize: 13, fontWeight: '600' },
-  sectionLabel: {
-    color: '#94A3B8',
-    fontSize: 11,
-    fontWeight: '800',
-    marginTop: 18,
-    marginBottom: 6,
-    marginLeft: 18,
-    letterSpacing: 1,
-  },
   logoutSection: {
     padding: 16,
     borderTopWidth: 1,
