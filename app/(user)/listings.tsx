@@ -111,7 +111,8 @@ const getLeadInfo = (property: PropertyItem, visit: VisitRecord) => {
     : details
     ? `${details} - by schedule visit`
     : 'by schedule visit';
-  const visitDateTime =
+    const visitDateTime =
+    toSafeText(visit?.created_at) ||
     [toSafeText(visit?.visit_date), toSafeText(visit?.visit_time)].filter(Boolean).join(' ') ||
     'Not scheduled';
   return { visitDateTime, remarks };

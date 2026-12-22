@@ -289,13 +289,19 @@ export default function SearchPropertyScreen() {
 
       const me = getLoggedInUser();
       const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const visitDate = toYmd(now);
+      const visitTime24 = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+      const createdAt = `${visitDate} ${visitTime24}`;
+
       const res: any = await apiRequest('/visits.php', {
         method: 'POST',
         body: {
           action: 'schedule_visit',
           property_id: item.id,
-          visit_date: toYmd(now),
+          visit_date: visitDate,
           visit_time: now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+          created_at: createdAt,
           details: 'by visit mobile',
           user_name: me.username,
           mobile_number: me.mobile,
@@ -345,7 +351,7 @@ export default function SearchPropertyScreen() {
     const now = new Date();
     setVisitItem(item);
     setVisitDate(toYmd(now));
-    setVisitTime('10:30 AM');
+    setVisitTime(now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }));
     setVisitDetails('');
     setShowCalendarPicker(false);
     setCalendarMonth(new Date(now.getFullYear(), now.getMonth(), 1));
@@ -361,6 +367,10 @@ export default function SearchPropertyScreen() {
     try {
       setSubmittingVisit(true);
       const me = getLoggedInUser();
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const createdAt = `${toYmd(now)} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
       const res: any = await apiRequest('/visits.php', {
         method: 'POST',
         body: {
@@ -368,6 +378,7 @@ export default function SearchPropertyScreen() {
           property_id: visitItem.id,
           visit_date: visitDate.trim(),
           visit_time: visitTime.trim(),
+          created_at: createdAt,
           details: visitDetails.trim(),
           user_name: me.username,
           mobile_number: me.mobile,
