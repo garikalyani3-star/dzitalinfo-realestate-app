@@ -8,8 +8,15 @@ import {
   StyleSheet,
   Image,
   ActivityIndicator,
-  RefreshControl,
+    RefreshControl,
+  Platform,
+  Alert,
+  Share,
 } from 'react-native';
+import * as XLSX from 'xlsx';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
+import * as FileSystem from 'expo-file-system/legacy'; // SDK 53 or older: 'expo-file-system'
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Header } from '../../components/layout/Header';
@@ -97,6 +104,23 @@ const parseVisitFromRemark = (remarkText: string) => {
     details: match[3]?.trim() || '',
   };
 };
+const getLeadInfo = (property: PropertyItem, visit: VisitRecord) => {
+  const details = toSafeText(visit?.details);
+  const remarks = /by visit mobile/i.test(details)
+    ? 'by visit mobile'
+    : details
+    ? `${details} - by schedule visit`
+    : 'by schedule visit';
+  const visitDateTime =
+    [toSafeText(visit?.visit_date), toSafeText(visit?.visit_time)].filter(Boolean).join(' ') ||
+    'Not scheduled';
+  return { visitDateTime, remarks };
+};
+const escapeHtml = (v: string) =>
+  v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+const showError = (msg: string) =>
+  Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Error', msg);
 
 export default function ListingsScreen() {
   const [properties, setProperties] = useState<PropertyItem[]>([]);
@@ -188,7 +212,7 @@ export default function ListingsScreen() {
             property.location,
             property.area,
             property.uploaded_by,
-            property.remarks,
+            
             visit.user_name,
             visit.mobile_number,
             visit.details,
@@ -251,8 +275,105 @@ export default function ListingsScreen() {
     appliedFromDate,
     appliedToDate,
     isAdmin,
-    currentUser.username,
+        currentUser.username,
   ]);
+
+  const getExportData = () =>
+    rows.map(({ property, visit }, i) => {
+      const info = getLeadInfo(property, visit);
+      const mobile = toSafeText(visit?.mobile_number, 'Not available');
+           
+      return {
+        'S.No': i + 1,
+        'Visit Date & Time': info.visitDateTime,
+        'User Name': toSafeText(visit?.user_name, '-'),
+        Mobile: mobile,
+        Property: toSafeText(property.title, 'Property'),
+        Category: toSafeText(property.category, '-'),
+        Location: toSafeText(property.location, '-'),
+                Remarks: info.remarks,
+      };
+    });
+
+  const fileName = `My_Leads_${new Date().toLocaleDateString('en-CA')}`;
+
+  const buildHtml = () => {
+    const data = getExportData();
+    const heads = Object.keys(data[0]);
+    return `<html><head><meta charset="utf-8"><title>${fileName}</title><style>
+      @page { size: A4 landscape; margin: 12mm; }
+      body { font-family: Arial, sans-serif; }
+      table { width: 100%; border-collapse: collapse; font-size: 11px; }
+      th, td { border: 1px solid #999; padding: 6px; text-align: left; }
+    </style></head><body>
+      <h2>My Leads (${data.length})</h2>
+      <table>
+        <tr>${heads.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr>
+        ${data
+          .map((r) => `<tr>${Object.values(r).map((v) => `<td>${escapeHtml(String(v))}</td>`).join('')}</tr>`)
+          .join('')}
+      </table>
+    </body></html>`;
+  };
+
+  const exportExcel = async () => {
+    if (!rows.length) return showError('No data to export');
+    try {
+      const ws = XLSX.utils.json_to_sheet(getExportData());
+      ws['!cols'] = [6, 22, 18, 15, 28, 18, 18, 45].map((wch) => ({ wch }));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'My Leads');
+      if (Platform.OS === 'web') {
+        XLSX.writeFile(wb, `${fileName}.xlsx`);
+        return;
+      }
+      const base64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
+      const uri = `${FileSystem.cacheDirectory}${fileName}.xlsx`;
+      await FileSystem.writeAsStringAsync(uri, base64, { encoding: 'base64' });
+      await Sharing.shareAsync(uri);
+    } catch (e: any) {
+      showError(e?.message || 'Excel export failed');
+    }
+  };
+
+  const exportPdf = async () => {
+    if (!rows.length) return showError('No data to export');
+    try {
+      if (Platform.OS === 'web') {
+        const win = window.open('', '_blank');
+        if (!win) return showError('Please allow popups');
+        win.document.write(buildHtml());
+        win.document.close();
+        win.focus();
+        win.print(); // choose "Save as PDF"
+        return;
+      }
+      await Print.printAsync({ html: buildHtml() });
+    } catch (e: any) {
+      showError(e?.message || 'PDF export failed');
+    }
+  };
+
+  const shareLeads = async () => {
+    if (!rows.length) return showError('No data to share');
+    try {
+      if (Platform.OS !== 'web') {
+        const { uri } = await Print.printToFileAsync({ html: buildHtml() });
+        await Sharing.shareAsync(uri, { mimeType: 'application/pdf' });
+        return;
+      }
+      const text = getExportData()
+        .map((r) => `${r['S.No']}. ${r['User Name']} - ${r.Mobile}\n${r.Property}\n${r['Visit Date & Time']}\n${r.Remarks}`)
+        .join('\n\n');
+      if (typeof navigator.share === 'function') {
+        await Share.share({ title: 'My Leads', message: text });
+      } else {
+        window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+      }
+    } catch (e: any) {
+      if (e?.name !== 'AbortError') showError(e?.message || 'Share failed');
+    }
+  };
   return (
     <SafeAreaView style={styles.container}>
            <Header
@@ -323,6 +444,18 @@ export default function ListingsScreen() {
         ) : null}
       </View>
 
+            <View style={styles.actionRow}>
+        <TouchableOpacity style={[styles.submitBtn, { backgroundColor: '#16A34A' }]} onPress={exportExcel}>
+          <Text style={styles.solidBtnText}>Excel</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[styles.submitBtn, { backgroundColor: '#DC2626' }]} onPress={exportPdf}>
+          <Text style={styles.solidBtnText}>PDF</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[styles.submitBtn, { backgroundColor: '#0F172A' }]} onPress={shareLeads}>
+          <Text style={styles.solidBtnText}>Share</Text>
+        </TouchableOpacity>
+      </View>
+
       {loading ? (
         <View style={styles.centerState}>
           <ActivityIndicator size="large" color={Theme.colors.primary} />
@@ -365,28 +498,7 @@ export default function ListingsScreen() {
                 rows.map(({ rowKey, property, visit }, idx) => {
                   const rawImage = property.image1 ? property.image1.replace(/\\/g, '/') : '';
                   const imageUrl = rawImage ? getUploadUrl(rawImage) : '';
-                  const remarkRaw = toSafeText(property.remarks);
-                  const parsedRemarkVisit = parseVisitFromRemark(remarkRaw);
-
-                  const visitDate =
-                    toSafeText(visit?.visit_date || property.visit_date) ||
-                    parsedRemarkVisit?.visit_date ||
-                    '';
-                  const visitTime =
-                    toSafeText(visit?.visit_time || property.visit_time) ||
-                    parsedRemarkVisit?.visit_time ||
-                    '';
-
-                  const visitDateTime =
-                    [visitDate, visitTime].filter(Boolean).join(' ') || 'Not scheduled';
-
-                  const remarksOrNotes =
-                    remarkRaw ||
-                    (visit?.details
-                      ? `${toSafeText(visit.details)} - by schedule visit`
-                      : visit?.mobile_number
-                      ? `by visit mobile: ${toSafeText(visit.mobile_number)}`
-                      : '-');
+                                    const { visitDateTime, remarks } = getLeadInfo(property, visit);
 
                                    return (
                     <View key={rowKey} style={styles.row}>
@@ -419,14 +531,9 @@ export default function ListingsScreen() {
                         </View>
                       </View>
 
-                      <View style={[styles.cell, styles.colDetails]}>
-  <Text style={styles.primaryText} numberOfLines={2}>
-    {remarksOrNotes}
-  </Text>
-  {remarkRaw && !remarkRaw.toLowerCase().includes('by visit mobile') && visit?.mobile_number ? (
-    <Text style={styles.subText}>by visit mobile: {toSafeText(visit.mobile_number)}</Text>
-  ) : null}
-</View>
+                                            <View style={[styles.cell, styles.colDetails]}>
+                                                <Text style={styles.primaryText} numberOfLines={2}>{remarks}</Text>
+                      </View>
                     </View>
                   );
                                })
@@ -512,6 +619,7 @@ const styles = StyleSheet.create({
   activeChip: { backgroundColor: Theme.colors.primary, borderColor: Theme.colors.primary },
   chipText: { fontSize: 12, fontWeight: '600', color: Theme.colors.textMuted },
   activeChipText: { color: '#FFF' },
+    actionRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginHorizontal: 16, marginBottom: 10 },
   verticalScroll: { flex: 1 },
   verticalContent: { flexGrow: 1, paddingBottom: 24 },
   tableWrap: { paddingHorizontal: 16, flexGrow: 1 },

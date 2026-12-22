@@ -269,40 +269,48 @@ export default function SearchPropertyScreen() {
     appliedFromDate,
     appliedToDate,
   ]);
- const applyVisitMobileRemark = async (item: PropertyItem, saveToBackend = false) => {
+   const applyVisitMobileRemark = async (item: PropertyItem, saveToBackend = false) => {
     const key = String(item.id);
-    const mobile = formatMobile(item);
-    const tag = `by visit mobile: ${mobile}`;
+    const tag = `by visit mobile: ${formatMobile(item)}`;
 
-    const current = toSafeText(remarksMap[key] ?? latestVisitMap[key] ?? item.remarks);
-    const nextRemark = current
-      ? current.toLowerCase().includes(tag.toLowerCase())
-        ? current
-        : `${current} | ${tag}`
-      : tag;
-
-    setRemarksMap((prev) => ({ ...prev, [key]: nextRemark }));
+    setRemarksMap((prev) => ({ ...prev, [key]: tag }));
     setProperties((prev) =>
-      prev.map((p) => (String(p.id) === key ? { ...p, remarks: nextRemark } : p))
+      prev.map((p) => (String(p.id) === key ? { ...p, remarks: tag } : p))
     );
 
-    if (saveToBackend) {
-      try {
-        setSavingRemarkId(key);
-        await apiRequest('/properties.php', {
-          method: 'POST',
-          body: {
-            action: 'update_remark',
-            property_id: item.id,
-            remarks: nextRemark,
-          },
-        });
-        setFeedback(`Saved "${tag}" for ${toSafeText(item.title, `#${key}`)}.`);
-      } catch {
-        setFeedback(`Updated remark locally for ${toSafeText(item.title, `#${key}`)}.`);
-      } finally {
-        setSavingRemarkId(null);
+    if (!saveToBackend) return;
+
+    try {
+      setSavingRemarkId(key);
+      await apiRequest('/properties.php', {
+        method: 'POST',
+        body: { action: 'update_remark', property_id: item.id, remarks: tag },
+      });
+
+      const me = getLoggedInUser();
+      const now = new Date();
+      const res: any = await apiRequest('/visits.php', {
+        method: 'POST',
+        body: {
+          action: 'schedule_visit',
+          property_id: item.id,
+          visit_date: toYmd(now),
+          visit_time: now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+          details: 'by visit mobile',
+          user_name: me.username,
+          mobile_number: me.mobile,
+          uploaded_by: item.uploaded_by || '',
+        },
+      });
+      if (res?.status === false || res?.success === false) {
+        setFeedback(res?.message || res?.error || 'Visit not saved.');
+        return;
       }
+      setFeedback(`Mobile visit saved for ${toSafeText(item.title, `#${key}`)}.`);
+    } catch (e: any) {
+      setFeedback(e?.message || 'Visit not saved.');
+    } finally {
+      setSavingRemarkId(null);
     }
   };
   const handleSaveRemark = async (item: PropertyItem) => {
@@ -376,12 +384,28 @@ export default function SearchPropertyScreen() {
       const summary = `Visit: ${visitDate.trim()} ${visitTime.trim()} - by schedule visit${
         detailsPart ? `: ${detailsPart}` : ''
       }`;
-      setLatestVisitMap((prev) => ({ ...prev, [key]: summary }));
+          setLatestVisitMap((prev) => ({ ...prev, [key]: summary }));
       setRemarksMap((prev) => ({ ...prev, [key]: summary }));
       setProperties((prev) =>
         prev.map((p) => (String(p.id) === key ? { ...p, remarks: summary } : p))
       );
-      setFeedback(`Visit scheduled for ${toSafeText(visitItem.title, `#${key}`)}.`);
+
+      let remarkSaved = true;
+      try {
+        const saveRes: any = await apiRequest('/properties.php', {
+          method: 'POST',
+          body: { action: 'update_remark', property_id: visitItem.id, remarks: summary },
+        });
+        if (saveRes?.status === false || saveRes?.success === false) remarkSaved = false;
+      } catch {
+        remarkSaved = false;
+      }
+
+      setFeedback(
+        remarkSaved
+          ? `Visit scheduled for ${toSafeText(visitItem.title, `#${key}`)}.`
+          : 'Visit scheduled, but remark was not saved.'
+      );
       setVisitItem(null);
       setShowCalendarPicker(false);
     } catch (e: any) {
@@ -490,7 +514,7 @@ export default function SearchPropertyScreen() {
     <SafeAreaView style={styles.container}>
       <Header title="Search Property" subtitle={`${filtered.length} properties found`} />
 
-      <View style={styles.chipsWrap}>
+           <View style={styles.chipsWrap}>
         {categories.map((item) => {
           const active = item === selectedCategory;
           return (
@@ -505,82 +529,10 @@ export default function SearchPropertyScreen() {
         })}
       </View>
 
-      <View style={styles.dateFilterWrap}>
-        <View style={styles.dateField}>
-          <Text style={styles.dateLabel}>From</Text>
-          {Platform.OS === 'web' ? (
-            React.createElement('input', {
-              type: 'date',
-              value: fromDate,
-              onChange: (e: any) => setFromDate(e.target.value || ''),
-              style: { border: 'none', background: 'transparent', fontSize: 12, color: '#0F172A' },
-            })
-          ) : (
-            <TextInput style={styles.dateInput} placeholder="YYYY-MM-DD" value={fromDate} onChangeText={setFromDate} />
-          )}
-        </View>
-
-        <View style={styles.dateField}>
-          <Text style={styles.dateLabel}>To</Text>
-          {Platform.OS === 'web' ? (
-            React.createElement('input', {
-              type: 'date',
-              value: toDate,
-              onChange: (e: any) => setToDate(e.target.value || ''),
-              style: { border: 'none', background: 'transparent', fontSize: 12, color: '#0F172A' },
-            })
-          ) : (
-            <TextInput style={styles.dateInput} placeholder="YYYY-MM-DD" value={toDate} onChangeText={setToDate} />
-          )}
-        </View>
-
-       <View style={styles.compactSearchBox}>
-          <Ionicons name="search" size={15} color="#64748B" />
-          <TextInput
-            style={styles.compactSearchInput}
-            placeholder="Search..."
-            placeholderTextColor="#64748B"
-            value={searchText}
-            onChangeText={setSearchText}
-          />
-        </View>
-
-        <TouchableOpacity
-          style={styles.applyDateBtn}
-          onPress={() => {
-            if (fromDate && toDate && fromDate > toDate) {
-              setFeedback('From date cannot be greater than To date.');
-              return;
-            }
-            setFeedback(null);
-            setAppliedFromDate(fromDate.trim());
-            setAppliedToDate(toDate.trim());
-          }}
-        >
-          <Text style={styles.btnText}>Search</Text>
-        </TouchableOpacity>
-
-        {(fromDate || toDate || appliedFromDate || appliedToDate || searchText) ? (
-          <TouchableOpacity
-            style={styles.clearDateBtn}
-            onPress={() => {
-              setFromDate('');
-              setToDate('');
-              setAppliedFromDate('');
-              setAppliedToDate('');
-              setSearchText('');
-              setFeedback(null);
-            }}
-          >
-            <Text style={styles.cancelText}>Clear</Text>
-          </TouchableOpacity>
-        ) : null}
-      </View>
-       
       {feedback ? <Text style={styles.feedbackText}>{feedback}</Text> : null}
 
       {loading ? (
-        <ActivityIndicator style={{ marginTop: 40 }} size="large" color={Theme.colors.primary} />
+                <ActivityIndicator style={{ marginTop: 40 }} size="large" color={Theme.colors.primary} />
       ) : error ? (
         <View style={styles.center}>
           <Text style={styles.errorText}>{error}</Text>
@@ -775,16 +727,7 @@ export default function SearchPropertyScreen() {
               >
                 <Ionicons name="calendar-outline" size={20} color="#FFF" />
               </TouchableOpacity>
-              {Platform.OS === 'web' ? (
-                <View style={styles.webNativeWrap}>
-                  {React.createElement('input', {
-                    type: 'date',
-                    value: visitDate,
-                    onChange: (e: any) => setVisitDate(e.target.value || ''),
-                    style: { border: 'none', background: 'transparent', fontSize: 12 },
-                  })}
-                </View>
-              ) : null}
+              
             </View>
 
             {showCalendarPicker ? (
@@ -872,24 +815,6 @@ export default function SearchPropertyScreen() {
                 </View>
               ) : null}
             </View>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.slotRow}
-            >
-              {TIME_SLOTS.map((slot) => (
-                <TouchableOpacity
-                  key={slot}
-                  style={[styles.slotChip, visitTime === slot && styles.slotChipActive]}
-                  onPress={() => setVisitTime(slot)}
-                >
-                  <Text style={[styles.slotText, visitTime === slot && styles.slotTextActive]}>
-                    {slot}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
 
             <TextInput
               style={[styles.modalInput, { height: 76 }]}

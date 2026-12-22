@@ -86,30 +86,29 @@ export function Sidebar() {
               <Text style={styles.itemText}>Dashboard</Text>
             </TouchableOpacity>
 
-            {/* 2. Master -> Users (admin only), User Registration */}
-            <TouchableOpacity style={styles.item} onPress={() => setMasterOpen(!masterOpen)}>
-              <View style={[styles.iconWrap, { backgroundColor: '#FEF3C7' }]}>
-                <Ionicons name="folder-open-outline" size={18} color="#D97706" />
-              </View>
-              <Text style={styles.itemText}>Master</Text>
-              <Ionicons
-                name={masterOpen ? 'chevron-up' : 'chevron-down'}
-                size={18}
-                color={Theme.colors.textMuted}
-              />
-            </TouchableOpacity>
-
-            {masterOpen && (
-              <View style={styles.subMenu}>
-                {isAdmin && (
-                  <TouchableOpacity style={styles.subItem} onPress={() => nav('/(user)/users')}>
-                    <Text style={styles.subText}>• Users</Text>
-                  </TouchableOpacity>
-                )}
-                <TouchableOpacity style={styles.subItem} onPress={() => nav('/(auth)/register')}>
-                  <Text style={styles.subText}>• User Registration</Text>
+                       {/* 2. Master -> Users (admin only) */}
+            {isAdmin && (
+              <>
+                <TouchableOpacity style={styles.item} onPress={() => setMasterOpen(!masterOpen)}>
+                  <View style={[styles.iconWrap, { backgroundColor: '#FEF3C7' }]}>
+                    <Ionicons name="folder-open-outline" size={18} color="#D97706" />
+                  </View>
+                  <Text style={styles.itemText}>Master</Text>
+                  <Ionicons
+                    name={masterOpen ? 'chevron-up' : 'chevron-down'}
+                    size={18}
+                    color={Theme.colors.textMuted}
+                  />
                 </TouchableOpacity>
-              </View>
+
+                {masterOpen && (
+                  <View style={styles.subMenu}>
+                    <TouchableOpacity style={styles.subItem} onPress={() => nav('/(user)/users')}>
+                      <Text style={styles.subText}>• Users</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </>
             )}
 
             {/* 3. Search Property */}

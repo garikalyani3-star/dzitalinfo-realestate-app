@@ -67,6 +67,7 @@ export default function ExecDashboard() {
     executives: 0,
     staff: 0,
     properties: 0,
+    searchProperties: 0,
     leads: 0,
   });
 
@@ -148,6 +149,7 @@ export default function ExecDashboard() {
         executives,
         staff,
         properties: visibleProperties.length,
+        searchProperties: allProperties.length,
         leads: visibleLeads.length,
       });
     } finally {
@@ -160,30 +162,31 @@ export default function ExecDashboard() {
     loadCounts();
   }, []);
 
+  const propertyCards = [
+    {
+      label: 'Search Properties',
+      val: counts.searchProperties,
+      color: Theme.colors.accent,
+      route: '/(user)/search-property',
+    },
+    {
+      label: 'My Properties',
+      val: counts.properties,
+      color: '#0D9488',
+      route: '/(user)/add-property',
+    },
+    { label: 'My Leads', val: counts.leads, color: Theme.colors.primary, route: '/(user)/listings' },
+  ];
+
   const cards = isAdmin
     ? [
         { label: 'Admins', val: counts.admins, color: '#DC2626', route: '/(user)/users' },
         { label: 'Users', val: counts.users, color: '#2563EB', route: '/(user)/users' },
         { label: 'Executives', val: counts.executives, color: '#7C3AED', route: '/(user)/users' },
         { label: 'Staff', val: counts.staff, color: '#D97706', route: '/(user)/users' },
-        {
-          label: 'Search Properties',
-          val: counts.properties,
-          color: Theme.colors.accent,
-          route: '/(user)/search-property',
-        },
-        { label: 'My Leads', val: counts.leads, color: Theme.colors.primary, route: '/(user)/listings' },
+        ...propertyCards,
       ]
-    : [
-        {
-          label: 'My Properties',
-          val: counts.properties,
-          color: Theme.colors.accent,
-          route: '/(user)/add-property',
-        },
-        { label: 'My Leads', val: counts.leads, color: Theme.colors.primary, route: '/(user)/listings' },
-      ];
-
+    : propertyCards;
   const roleLabel = role ? role.charAt(0).toUpperCase() + role.slice(1) : 'User';
 
   return (
