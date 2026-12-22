@@ -96,7 +96,16 @@ const formatUploadedBy = (item: PropertyItem): string => {
   }
   return by;
 };
-
+// "2026-12-22 05:40:25" -> "22-12-2026 05:40 AM"
+const formatDateTime = (value?: string | null): string => {
+  const text = toSafeText(value);
+  const m = text.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  if (!m) return text || '-';
+  const [, y, mo, d, hh, mm] = m;
+  const h = Number(hh);
+  const h12 = String(h % 12 || 12).padStart(2, '0');
+  return `${d}-${mo}-${y} ${h12}:${mm} ${h >= 12 ? 'PM' : 'AM'}`;
+};
 const formatMobile = (item: PropertyItem): string =>
   toSafeText(
     item.uploaded_by_mobile ||
@@ -615,7 +624,7 @@ export default function SearchPropertyScreen() {
                     </View>
                     <View style={styles.metaRow}>
                       <Ionicons name="time-outline" size={14} color="#64748B" />
-                      <Text style={styles.metaText}>{toSafeText(item.created_at, '-')}</Text>
+                      <Text style={styles.metaText}>{formatDateTime(item.created_at)}</Text>
                     </View>
 
                     <View style={styles.cardActions}>

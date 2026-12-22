@@ -12,6 +12,8 @@ import {
   Platform,
   Alert,
   Share,
+   Linking,
+  Modal,
 } from 'react-native';
 import * as XLSX from 'xlsx';
 import * as Print from 'expo-print';
@@ -58,6 +60,7 @@ export interface VisitRecord {
   user_name?: string | null;
   mobile_number?: string | null;
   created_at?: string | null;
+  visit_created_at?: string | null;
 }
 
 interface LoggedInUser {
@@ -104,17 +107,19 @@ const parseVisitFromRemark = (remarkText: string) => {
     details: match[3]?.trim() || '',
   };
 };
-const getLeadInfo = (property: PropertyItem, visit: VisitRecord) => {
+  const getLeadInfo = (property: PropertyItem, visit: VisitRecord) => {
   const details = toSafeText(visit?.details);
   const remarks = /by visit mobile/i.test(details)
     ? 'by visit mobile'
     : details
     ? `${details} - by schedule visit`
     : 'by schedule visit';
-    const visitDateTime =
-    toSafeText(visit?.created_at) ||
+    const rawDateTime =
     [toSafeText(visit?.visit_date), toSafeText(visit?.visit_time)].filter(Boolean).join(' ') ||
+    toSafeText(visit?.visit_created_at) ||
     'Not scheduled';
+  // 2026-12-22 -> 22-12-2026
+  const visitDateTime = rawDateTime.replace(/^(\d{4})-(\d{2})-(\d{2})/, '$3-$2-$1');
   return { visitDateTime, remarks };
 };
 const escapeHtml = (v: string) =>
@@ -122,6 +127,31 @@ const escapeHtml = (v: string) =>
 
 const showError = (msg: string) =>
   Platform.OS === 'web' ? window.alert(msg) : Alert.alert('Error', msg);
+const toPhone = (mobile: unknown): string => {
+  let digits = toSafeText(mobile).replace(/\D/g, '').replace(/^0+/, '');
+  if (digits.length === 10) digits = `91${digits}`;
+  return digits.length >= 11 ? digits : '';
+};
+
+const openWhatsApp = async (phone: string) => {
+  try {
+    await Linking.openURL(`https://wa.me/${phone}`);
+  } catch {
+    showError('Could not open WhatsApp');
+  }
+};
+
+const makeCall = async (phone: string) => {
+  try {
+    if (Platform.OS === 'web') {
+      window.location.href = `tel:+${phone}`;
+      return;
+    }
+    await Linking.openURL(`tel:+${phone}`);
+  } catch {
+    showError('Could not start the call');
+  }
+};
 
 export default function ListingsScreen() {
   const [properties, setProperties] = useState<PropertyItem[]>([]);
@@ -135,6 +165,7 @@ export default function ListingsScreen() {
   const [appliedFromDate, setAppliedFromDate] = useState('');
   const [appliedToDate, setAppliedToDate] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   const currentUser = getLoggedInUser();
   const isAdmin = currentUser.role === 'admin';
@@ -238,6 +269,7 @@ export default function ListingsScreen() {
       .filter((p) => {
         const idStr = String(p.id);
         if (visitedIds.has(idStr)) return false;
+         if (appliedFromDate || appliedToDate) return false;
         const remark = toSafeText(p.remarks).toLowerCase();
         if (!remark.includes('by visit mobile')) return false;
 
@@ -509,14 +541,34 @@ export default function ListingsScreen() {
                         {visitDateTime}
                       </Text>
 
-                                            <View style={[styles.cell, styles.colBooked]}>
-                        <Text style={styles.primaryText}>{toSafeText(visit?.user_name, '-')}</Text>
-                        <Text style={styles.subText}>{toSafeText(visit?.mobile_number, 'Not available')}</Text>
-                      </View>
+                        <View style={[styles.cell, styles.colBooked]}>
+  <Text style={styles.primaryText}>{toSafeText(visit?.user_name, '-')}</Text>
+  <View style={styles.mobileRow}>
+    <Text style={styles.subText}>{toSafeText(visit?.mobile_number, 'Not available')}</Text>
+    {toPhone(visit?.mobile_number) ? (
+      <>
+        <TouchableOpacity
+          style={[styles.iconBtn, { backgroundColor: '#25D366' }]}
+          onPress={() => openWhatsApp(toPhone(visit?.mobile_number))}
+        >
+          <Ionicons name="logo-whatsapp" size={16} color="#FFF" />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.iconBtn, { backgroundColor: Theme.colors.primary }]}
+          onPress={() => makeCall(toPhone(visit?.mobile_number))}
+        >
+          <Ionicons name="call" size={15} color="#FFF" />
+        </TouchableOpacity>
+      </>
+    ) : null}
+  </View>
+</View>
 
                       <View style={[styles.cell, styles.colProp, styles.propCell]}>
                         {imageUrl ? (
-                          <Image source={{ uri: imageUrl }} style={styles.thumb} resizeMode="cover" />
+                          <TouchableOpacity onPress={() => setPreviewUrl(imageUrl)}>
+  <Image source={{ uri: imageUrl }} style={styles.thumb} resizeMode="cover" />
+</TouchableOpacity>
                         ) : (
                           <View style={[styles.thumb, styles.noImg]}>
                             <Ionicons name="home-outline" size={18} color="#94A3B8" />
@@ -543,6 +595,21 @@ export default function ListingsScreen() {
           </ScrollView>
         </ScrollView>
       )}
+            <Modal
+        transparent
+        animationType="fade"
+        visible={!!previewUrl}
+        onRequestClose={() => setPreviewUrl(null)}
+      >
+        <View style={styles.previewBackdrop}>
+          <TouchableOpacity style={styles.previewClose} onPress={() => setPreviewUrl(null)}>
+            <Ionicons name="close" size={28} color="#FFF" />
+          </TouchableOpacity>
+          {previewUrl ? (
+            <Image source={{ uri: previewUrl }} style={styles.previewImg} resizeMode="contain" />
+          ) : null}
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -624,26 +691,32 @@ const styles = StyleSheet.create({
   verticalScroll: { flex: 1 },
   verticalContent: { flexGrow: 1, paddingBottom: 24 },
   tableWrap: { paddingHorizontal: 16, flexGrow: 1 },
-  table: {
+    table: {
     backgroundColor: '#FFF',
     borderWidth: 1,
     borderColor: '#CBD5E1',
     borderRadius: 10,
     overflow: 'hidden',
-    width: 960,
+    flexGrow: 1,
+    minWidth: 960,
   },
   row: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: '#E2E8F0', alignItems: 'center' },
   headerRow: { backgroundColor: Theme.colors.primary },
   headerText: { color: '#FFF', fontWeight: '700', fontSize: 12 },
   cell: { padding: 10, justifyContent: 'center', flexShrink: 0 },
   colSno: { width: 70 },
-  colProp: { width: 290 },
+    colProp: { width: 290, flexGrow: 3 },
   colUploader: { width: 180 },
-  colBooked: { width: 190 },
-  colVisit: { width: 190 },
-  colDetails: { width: 220 },
+  colBooked: { width: 190, flexGrow: 1 },
+  colVisit: { width: 190, flexGrow: 1 },
+  colDetails: { width: 220, flexGrow: 2 },
+    mobileRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  iconBtn: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   propCell: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   thumb: { width: 52, height: 52, borderRadius: 8 },
+    previewBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', alignItems: 'center', padding: 20 },
+  previewClose: { position: 'absolute', top: 30, right: 24, zIndex: 1, padding: 6 },
+  previewImg: { width: '100%', height: '80%' },
   noImg: { backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
   primaryText: { fontSize: 13, fontWeight: '700', color: Theme.colors.text },
   subText: { fontSize: 12, color: Theme.colors.textMuted, marginTop: 2 },

@@ -32,8 +32,14 @@ export default function UserTabs() {
           tabBarIcon: ({ color, size }) => <Ionicons name="person-outline" size={size} color={color} />,
         }}
       />
-      <Tabs.Screen
+            <Tabs.Screen
         name="users"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="my-incentives"
         options={{
           href: null,
         }}

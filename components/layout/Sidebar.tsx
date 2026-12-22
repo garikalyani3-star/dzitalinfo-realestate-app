@@ -150,15 +150,22 @@ export function Sidebar() {
               </View>
               <Text style={styles.itemText}>Payments and Reports</Text>
             </TouchableOpacity>
-
-            {/* 8. My Incentives */}
-            <TouchableOpacity style={styles.item} onPress={() => nav('/(user)/profile')}>
+                        {/* My Incentives */}
+            <TouchableOpacity style={styles.item} onPress={() => nav('/(user)/my-incentives')}>
               <View style={[styles.iconWrap, { backgroundColor: '#FFF7ED' }]}>
                 <Ionicons name="trophy-outline" size={18} color="#EA580C" />
               </View>
               <Text style={styles.itemText}>My Incentives</Text>
             </TouchableOpacity>
-          </ScrollView>
+
+                        {/* 8. My Profile */}
+            <TouchableOpacity style={styles.item} onPress={() => nav('/(user)/profile')}>
+              <View style={[styles.iconWrap, { backgroundColor: '#FFF7ED' }]}>
+                <Ionicons name="person-outline" size={18} color="#EA580C" />
+              </View>
+              <Text style={styles.itemText}>My Profile</Text>
+            </TouchableOpacity>
+             </ScrollView>
 
           {/* 9. Logout */}
           <View style={styles.logoutSection}>

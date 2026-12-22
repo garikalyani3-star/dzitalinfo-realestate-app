@@ -90,7 +90,16 @@ const getActiveUploader = (): ActiveUploader => {
 
   return { username: 'unknown', role: 'user' };
 };
-
+// "2026-12-22 05:40:25" -> "22-12-2026 05:40 AM"
+const formatDateTime = (value?: unknown): string => {
+  const text = toSafeText(value);
+  const m = text.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  if (!m) return text || '-';
+  const [, y, mo, d, hh, mm] = m;
+  const h = Number(hh);
+  const h12 = String(h % 12 || 12).padStart(2, '0');
+  return `${d}-${mo}-${y} ${h12}:${mm} ${h >= 12 ? 'PM' : 'AM'}`;
+};
 export default function AddPropertyScreen() {
   const [propertyType, setPropertyType] = useState('');
   const [price, setPrice] = useState('');
@@ -449,7 +458,7 @@ if (!isAdmin) {
                 const displayLoc = [displayLocText, displayArea].filter(Boolean).join(', ') || '-';
                 const priceText = toSafeText(item?.price);
                 const displayPrice = priceText ? `₹${priceText}` : 'N/A';
-                const createdText = toSafeText(item?.created_at, '-');
+                const createdText = formatDateTime(item?.created_at);
                 const uploaderName =
                   toSafeText(item?.uploaded_by) ||
                   toSafeText(item?.created_by) ||
