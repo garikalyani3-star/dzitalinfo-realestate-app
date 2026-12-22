@@ -33,6 +33,8 @@ const toSafeText = (value: unknown, fallback = ''): string => {
 
 const normalizeMobile = (value: string): string => value.replace(/\D/g, '').trim();
 
+const isHtml = (text: string): boolean => /<!doctype|<html|<style|@media/i.test(text);
+
 export const saveLoggedInUser = (session: LoggedInUserSession): void => {
   try {
     (globalThis as any).__LOGGED_IN_USER__ = session;
@@ -82,6 +84,12 @@ export default function LoginScreen() {
   };
 
   const showPopup = (success: boolean, title: string, message: string) => {
+    if (isHtml(message)) {
+      console.log('HTML response:', title, message.slice(0, 500));
+      success = false;
+      title = 'Server Error';
+      message = 'Unable to get a valid response from the server. Please try again later.';
+    }
     setPopupState({
       visible: true,
       success,
@@ -92,6 +100,7 @@ export default function LoginScreen() {
 
   const isApiSuccess = (res: any): boolean => {
     if (typeof res === 'string') {
+      if (isHtml(res)) return false;
       const lower = res.toLowerCase();
       return lower.includes('success') || lower.includes('valid') || lower.includes('verified');
     }
@@ -287,7 +296,7 @@ export default function LoginScreen() {
               <Text style={styles.secondaryBtnText}>Change Mobile Number</Text>
             </TouchableOpacity>
           </>
-                ) : (
+        ) : (
           <TouchableOpacity
             style={styles.loginBtn}
             disabled={submitting}
@@ -410,7 +419,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
-    registerLink: {
+  registerLink: {
     textAlign: 'center',
     color: '#0D6EFD',
     fontSize: 14,
