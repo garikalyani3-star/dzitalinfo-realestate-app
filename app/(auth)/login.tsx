@@ -15,6 +15,8 @@ import { apiRequest } from '../../config/api';
 const TARGET_DASHBOARD_ROUTE = '/(executive)/dashboard';
 const LOGGED_IN_USER_KEY = 'loggedInUser';
 const TEST_OTP = '1234';
+const OTP_EXPIRY_MS = 5 * 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
 
 const NAVY_API_BASE = 'https://dzitalinfo.com/dzital_restaurant/navy_api';
 const NAVY_API_KEY = 'dzital_key';
@@ -34,6 +36,15 @@ const toSafeText = (value: unknown, fallback = ''): string => {
 const normalizeMobile = (value: string): string => value.replace(/\D/g, '').trim();
 
 const isHtml = (text: string): boolean => /<!doctype|<html|<style|@media/i.test(text);
+
+const generateOtp = (): string => String(Math.floor(1000 + Math.random() * 9000));
+
+const buildNavyCheckOtpUrl = (mobile: string, otp: string): string =>
+  `${NAVY_API_BASE}?key=${encodeURIComponent(NAVY_API_KEY)}` +
+  `&pswd=${encodeURIComponent(NAVY_API_PSWD)}` +
+  `&transac=check_otp` +
+  `&mobile=${encodeURIComponent(mobile)}` +
+  `&otp=${encodeURIComponent(otp)}`;
 
 export const saveLoggedInUser = (session: LoggedInUserSession): void => {
   try {
@@ -55,6 +66,10 @@ export default function LoginScreen() {
   const router = useRouter();
   const [mobile, setMobile] = useState('');
   const [otp, setOtp] = useState('');
+  const [sentOtp, setSentOtp] = useState('');
+  const [sentMobile, setSentMobile] = useState('');
+  const [otpExpiresAt, setOtpExpiresAt] = useState<number>(0);
+  const [otpAttempts, setOtpAttempts] = useState<number>(0);
   const [otpSent, setOtpSent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -72,6 +87,15 @@ export default function LoginScreen() {
 
   const goToDashboard = () => {
     router.replace(TARGET_DASHBOARD_ROUTE as any);
+  };
+
+  const resetOtpState = () => {
+    setOtpSent(false);
+    setOtp('');
+    setSentOtp('');
+    setSentMobile('');
+    setOtpExpiresAt(0);
+    setOtpAttempts(0);
   };
 
   const handleClosePopup = () => {
@@ -113,6 +137,19 @@ export default function LoginScreen() {
     );
   };
 
+  const triggerNavyOtpOnce = async (targetMobile: string, targetOtp: string) => {
+    const url = buildNavyCheckOtpUrl(targetMobile, targetOtp);
+    const res = await fetch(url, { method: 'GET' });
+    const rawText = await res.text();
+    let parsed: any = rawText;
+    try {
+      parsed = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      // Keep plain text response
+    }
+    return { ok: res.ok, rawText, parsed };
+  };
+
   const handleSendOtp = async () => {
     const cleanMobile = normalizeMobile(mobile);
     if (cleanMobile.length < 10) {
@@ -123,34 +160,57 @@ export default function LoginScreen() {
     try {
       setSubmitting(true);
 
-      const res = await apiRequest<any>('/login.php', {
+      // Verify user is active and approved before triggering SMS
+      const checkRes = await apiRequest<any>('/login.php', {
         method: 'POST',
         body: {
-          action: 'send_otp',
+          action: 'check_user',
           mobile: cleanMobile,
         },
       });
 
-      if (!isApiSuccess(res)) {
+      if (!isApiSuccess(checkRes)) {
         showPopup(
           false,
           'Login Blocked',
-          toSafeText(res?.message || res?.error, 'Only active users can login with OTP.')
+          toSafeText(checkRes?.message || checkRes?.error, 'Only active users can login with OTP.')
         );
         return;
       }
 
+      const generatedOtp = generateOtp();
+      const gateway = await triggerNavyOtpOnce(cleanMobile, generatedOtp);
+
+      if (!gateway.ok || (gateway.rawText && isHtml(gateway.rawText))) {
+        showPopup(
+          false,
+          'OTP Failed',
+          toSafeText(
+            typeof gateway.parsed === 'object'
+              ? gateway.parsed?.message || gateway.parsed?.error
+              : gateway.rawText,
+            'Unable to trigger OTP SMS right now.'
+          )
+        );
+        return;
+      }
+
+      setSentOtp(generatedOtp);
+      setSentMobile(cleanMobile);
+      setOtpExpiresAt(Date.now() + OTP_EXPIRY_MS);
+      setOtpAttempts(0);
       setOtpSent(true);
+
       showPopup(
         true,
         'OTP Sent',
-        toSafeText(res?.message, `OTP sent to ${cleanMobile}. Please enter it to login.`)
+        `OTP sent to ${cleanMobile}. Please enter it to login.`
       );
     } catch (error: any) {
       showPopup(
         false,
         'OTP Failed',
-        toSafeText(error?.message, 'Unable to send OTP. Check active user status.')
+        toSafeText(error?.message, 'Unable to send OTP.')
       );
     } finally {
       setSubmitting(false);
@@ -166,38 +226,37 @@ export default function LoginScreen() {
       return;
     }
 
+    const isTestOtp = cleanOtp === TEST_OTP;
+    const isExpired = !otpExpiresAt || Date.now() > otpExpiresAt;
+    const matchesSentOtp =
+      Boolean(sentOtp) &&
+      sentMobile === cleanMobile &&
+      !isExpired &&
+      cleanOtp === sentOtp;
+
+    if (!isTestOtp) {
+      if (otpAttempts >= OTP_MAX_ATTEMPTS) {
+        resetOtpState();
+        showPopup(false, 'OTP Locked', 'Too many incorrect attempts. Please request a new OTP.');
+        return;
+      }
+
+      if (!matchesSentOtp) {
+        const nextAttempts = otpAttempts + 1;
+        setOtpAttempts(nextAttempts);
+        showPopup(
+          false,
+          'Invalid OTP',
+          isExpired
+            ? 'OTP expired. Please request a new OTP or enter 1234.'
+            : 'Incorrect OTP. Please enter the OTP sent to your mobile or 1234.'
+        );
+        return;
+      }
+    }
+
     try {
       setSubmitting(true);
-
-      if (cleanOtp !== TEST_OTP) {
-        const verifyUrl =
-          `${NAVY_API_BASE}?key=${encodeURIComponent(NAVY_API_KEY)}` +
-          `&pswd=${encodeURIComponent(NAVY_API_PSWD)}` +
-          `&transac=check_otp` +
-          `&mobile=${encodeURIComponent(cleanMobile)}` +
-          `&otp=${encodeURIComponent(cleanOtp)}`;
-
-        const verifyRes = await fetch(verifyUrl, { method: 'GET' });
-        const rawText = await verifyRes.text();
-        let verifyData: any = rawText;
-        try {
-          verifyData = rawText ? JSON.parse(rawText) : null;
-        } catch {
-          // Keep plain text response
-        }
-
-        if (!verifyRes.ok || !isApiSuccess(verifyData)) {
-          showPopup(
-            false,
-            'Invalid OTP',
-            toSafeText(
-              typeof verifyData === 'object' ? verifyData?.message || verifyData?.error : verifyData,
-              'Incorrect OTP. Please enter valid OTP or 1234.'
-            )
-          );
-          return;
-        }
-      }
 
       const authRes = await apiRequest<any>('/login.php', {
         method: 'POST',
@@ -205,6 +264,7 @@ export default function LoginScreen() {
           action: 'otp_login',
           mobile: cleanMobile,
           otp: cleanOtp,
+          otp_verified: true,
         },
       });
 
@@ -230,7 +290,7 @@ export default function LoginScreen() {
         'user';
 
       saveLoggedInUser({ username: acctUser, mobile: cleanMobile, role: acctRole });
-      setOtp('');
+      resetOtpState();
 
       // Direct redirect on valid OTP or 1234 (no OK popup)
       goToDashboard();
@@ -288,10 +348,7 @@ export default function LoginScreen() {
             <TouchableOpacity
               style={styles.secondaryBtn}
               disabled={submitting}
-              onPress={() => {
-                setOtpSent(false);
-                setOtp('');
-              }}
+              onPress={resetOtpState}
             >
               <Text style={styles.secondaryBtnText}>Change Mobile Number</Text>
             </TouchableOpacity>
