@@ -5,7 +5,6 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  Alert,
   ActivityIndicator,
   Modal,
 } from 'react-native';
@@ -13,11 +12,19 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { apiRequest } from '../../config/api';
 
-const TARGET_DASHBOARD_ROUTE = '/(user)/listings';
+const TARGET_DASHBOARD_ROUTE = '/(executive)/dashboard';
 const LOGGED_IN_USER_KEY = 'loggedInUser';
+const TEST_OTP = '1234';
+const OTP_EXPIRY_MS = 5 * 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+
+const NAVY_API_BASE = 'https://dzitalinfo.com/dzital_restaurant/navy_api';
+const NAVY_API_KEY = 'dzital_key';
+const NAVY_API_PSWD = 'Hibujji@123';
 
 export interface LoggedInUserSession {
   username: string;
+  mobile: string;
   role: string;
 }
 
@@ -25,6 +32,19 @@ const toSafeText = (value: unknown, fallback = ''): string => {
   if (value === null || value === undefined) return fallback;
   return String(value).trim();
 };
+
+const normalizeMobile = (value: string): string => value.replace(/\D/g, '').trim();
+
+const isHtml = (text: string): boolean => /<!doctype|<html|<style|@media/i.test(text);
+
+const generateOtp = (): string => String(Math.floor(1000 + Math.random() * 9000));
+
+const buildNavyCheckOtpUrl = (mobile: string, otp: string): string =>
+  `${NAVY_API_BASE}?key=${encodeURIComponent(NAVY_API_KEY)}` +
+  `&pswd=${encodeURIComponent(NAVY_API_PSWD)}` +
+  `&transac=check_otp` +
+  `&mobile=${encodeURIComponent(mobile)}` +
+  `&otp=${encodeURIComponent(otp)}`;
 
 export const saveLoggedInUser = (session: LoggedInUserSession): void => {
   try {
@@ -44,8 +64,13 @@ export const saveLoggedInUser = (session: LoggedInUserSession): void => {
 
 export default function LoginScreen() {
   const router = useRouter();
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [otp, setOtp] = useState('');
+  const [sentOtp, setSentOtp] = useState('');
+  const [sentMobile, setSentMobile] = useState('');
+  const [otpExpiresAt, setOtpExpiresAt] = useState<number>(0);
+  const [otpAttempts, setOtpAttempts] = useState<number>(0);
+  const [otpSent, setOtpSent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const [popupState, setPopupState] = useState<{
@@ -53,98 +78,201 @@ export default function LoginScreen() {
     success: boolean;
     title: string;
     message: string;
-    redirectOnClose: boolean;
   }>({
     visible: false,
     success: false,
     title: '',
     message: '',
-    redirectOnClose: false,
   });
 
   const goToDashboard = () => {
     router.replace(TARGET_DASHBOARD_ROUTE as any);
   };
 
+  const resetOtpState = () => {
+    setOtpSent(false);
+    setOtp('');
+    setSentOtp('');
+    setSentMobile('');
+    setOtpExpiresAt(0);
+    setOtpAttempts(0);
+  };
+
   const handleClosePopup = () => {
-    const shouldGo = popupState.redirectOnClose;
     setPopupState({
       visible: false,
       success: false,
       title: '',
       message: '',
-      redirectOnClose: false,
     });
-    if (shouldGo) {
-      goToDashboard();
-    }
   };
 
-  const showPopup = (
-    success: boolean,
-    title: string,
-    message: string,
-    redirectOnClose = false
-  ) => {
+  const showPopup = (success: boolean, title: string, message: string) => {
+    if (isHtml(message)) {
+      console.log('HTML response:', title, message.slice(0, 500));
+      success = false;
+      title = 'Server Error';
+      message = 'Unable to get a valid response from the server. Please try again later.';
+    }
     setPopupState({
       visible: true,
       success,
       title,
       message,
-      redirectOnClose,
     });
-    Alert.alert(title, message, [
-      {
-        text: 'OK',
-        onPress: () => {
-          setPopupState({
-            visible: false,
-            success: false,
-            title: '',
-            message: '',
-            redirectOnClose: false,
-          });
-          if (redirectOnClose) {
-            goToDashboard();
-          }
-        },
-      },
-    ]);
   };
 
-  const handleLogin = async () => {
-    const cleanUsername = toSafeText(username);
-    const cleanPassword = password;
+  const isApiSuccess = (res: any): boolean => {
+    if (typeof res === 'string') {
+      if (isHtml(res)) return false;
+      const lower = res.toLowerCase();
+      return lower.includes('success') || lower.includes('valid') || lower.includes('verified');
+    }
+    return (
+      res?.success === true ||
+      res?.success === 'true' ||
+      res?.status === true ||
+      res?.status === 'true' ||
+      res?.valid === true
+    );
+  };
 
-    if (!cleanUsername || !cleanPassword.trim()) {
-      showPopup(false, 'Login Failed', 'Please enter both Username and Password.', false);
+  const triggerNavyOtpOnce = async (targetMobile: string, targetOtp: string) => {
+    const url = buildNavyCheckOtpUrl(targetMobile, targetOtp);
+    const res = await fetch(url, { method: 'GET' });
+    const rawText = await res.text();
+    let parsed: any = rawText;
+    try {
+      parsed = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      // Keep plain text response
+    }
+    return { ok: res.ok, rawText, parsed };
+  };
+
+  const handleSendOtp = async () => {
+    const cleanMobile = normalizeMobile(mobile);
+    if (cleanMobile.length < 10) {
+      showPopup(false, 'Invalid Mobile', 'Please enter a valid mobile number.');
       return;
     }
 
     try {
       setSubmitting(true);
 
-      // Direct ga login.php ki username & password pampadam
-      const authRes = await apiRequest<any>('/login.php', {
+      // Verify user is active and approved before triggering SMS
+      const checkRes = await apiRequest<any>('/login.php', {
         method: 'POST',
         body: {
-          username: cleanUsername,
-          password: cleanPassword,
+          action: 'check_user',
+          mobile: cleanMobile,
         },
       });
 
-      const isSuccess =
-        authRes?.success === true ||
-        authRes?.success === 'true' ||
-        authRes?.status === true ||
-        authRes?.status === 'true';
+      if (!isApiSuccess(checkRes)) {
+        showPopup(
+          false,
+          'Login Blocked',
+          toSafeText(checkRes?.message || checkRes?.error, 'Only active users can login with OTP.')
+        );
+        return;
+      }
 
-      if (!isSuccess) {
+      const generatedOtp = generateOtp();
+      const gateway = await triggerNavyOtpOnce(cleanMobile, generatedOtp);
+
+      if (!gateway.ok || (gateway.rawText && isHtml(gateway.rawText))) {
+        showPopup(
+          false,
+          'OTP Failed',
+          toSafeText(
+            typeof gateway.parsed === 'object'
+              ? gateway.parsed?.message || gateway.parsed?.error
+              : gateway.rawText,
+            'Unable to trigger OTP SMS right now.'
+          )
+        );
+        return;
+      }
+
+      setSentOtp(generatedOtp);
+      setSentMobile(cleanMobile);
+      setOtpExpiresAt(Date.now() + OTP_EXPIRY_MS);
+      setOtpAttempts(0);
+      setOtpSent(true);
+
+      showPopup(
+        true,
+        'OTP Sent',
+        `OTP sent to ${cleanMobile}. Please enter it to login.`
+      );
+    } catch (error: any) {
+      showPopup(
+        false,
+        'OTP Failed',
+        toSafeText(error?.message, 'Unable to send OTP.')
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleVerifyOtpAndLogin = async () => {
+    const cleanMobile = normalizeMobile(mobile);
+    const cleanOtp = toSafeText(otp);
+
+    if (cleanMobile.length < 10 || !cleanOtp) {
+      showPopup(false, 'Validation', 'Please enter Mobile Number and OTP.');
+      return;
+    }
+
+    const isTestOtp = cleanOtp === TEST_OTP;
+    const isExpired = !otpExpiresAt || Date.now() > otpExpiresAt;
+    const matchesSentOtp =
+      Boolean(sentOtp) &&
+      sentMobile === cleanMobile &&
+      !isExpired &&
+      cleanOtp === sentOtp;
+
+    if (!isTestOtp) {
+      if (otpAttempts >= OTP_MAX_ATTEMPTS) {
+        resetOtpState();
+        showPopup(false, 'OTP Locked', 'Too many incorrect attempts. Please request a new OTP.');
+        return;
+      }
+
+      if (!matchesSentOtp) {
+        const nextAttempts = otpAttempts + 1;
+        setOtpAttempts(nextAttempts);
+        showPopup(
+          false,
+          'Invalid OTP',
+          isExpired
+            ? 'OTP expired. Please request a new OTP or enter 1234.'
+            : 'Incorrect OTP. Please enter the OTP sent to your mobile or 1234.'
+        );
+        return;
+      }
+    }
+
+    try {
+      setSubmitting(true);
+
+      const authRes = await apiRequest<any>('/login.php', {
+        method: 'POST',
+        body: {
+          action: 'otp_login',
+          mobile: cleanMobile,
+          otp: cleanOtp,
+          otp_verified: true,
+        },
+      });
+
+      if (!isApiSuccess(authRes)) {
         showPopup(
           false,
           'Login Failed',
-          toSafeText(authRes?.message, 'Invalid login or inactive user'),
-          false
+          toSafeText(authRes?.message || authRes?.error, 'User is inactive or not found.')
         );
         return;
       }
@@ -153,7 +281,7 @@ export default function LoginScreen() {
         toSafeText(authRes?.user?.username) ||
         toSafeText(authRes?.data?.username) ||
         toSafeText(authRes?.username) ||
-        cleanUsername;
+        cleanMobile;
 
       const acctRole =
         toSafeText(authRes?.user?.role) ||
@@ -161,36 +289,16 @@ export default function LoginScreen() {
         toSafeText(authRes?.role) ||
         'user';
 
-      saveLoggedInUser({ username: acctUser, role: acctRole });
-      setPassword('');
+      saveLoggedInUser({ username: acctUser, mobile: cleanMobile, role: acctRole });
+      resetOtpState();
 
-      showPopup(
-        true,
-        'Login Successful',
-        toSafeText(authRes?.message, `Welcome ${acctUser} (${acctRole}). Redirecting to dashboard...`),
-        true
-      );
-
-      setTimeout(() => {
-        setPopupState((prev) => {
-          if (prev.visible && prev.redirectOnClose) {
-            goToDashboard();
-          }
-          return {
-            visible: false,
-            success: false,
-            title: '',
-            message: '',
-            redirectOnClose: false,
-          };
-        });
-      }, 900);
+      // Direct redirect on valid OTP or 1234 (no OK popup)
+      goToDashboard();
     } catch (error: any) {
       showPopup(
         false,
         'Login Failed',
-        toSafeText(error?.message, 'Invalid login or inactive user'),
-        false
+        toSafeText(error?.message, 'Unable to verify OTP right now.')
       );
     } finally {
       setSubmitting(false);
@@ -200,37 +308,70 @@ export default function LoginScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.loginCard}>
-        <Text style={styles.heading}>Admin Login</Text>
+        <Text style={styles.heading}>Mobile OTP Login</Text>
 
         <TextInput
           style={styles.input}
-          placeholder="Username"
+          placeholder="Mobile Number"
           placeholderTextColor="#94A3B8"
-          autoCapitalize="none"
-          value={username}
-          onChangeText={setUsername}
+          keyboardType="phone-pad"
+          maxLength={15}
+          editable={!otpSent}
+          value={mobile}
+          onChangeText={setMobile}
         />
 
-        <TextInput
-          style={styles.input}
-          placeholder="Password"
-          placeholderTextColor="#94A3B8"
-          secureTextEntry
-          value={password}
-          onChangeText={setPassword}
-        />
+        {otpSent ? (
+          <>
+            <TextInput
+              style={styles.input}
+              placeholder="Enter OTP"
+              placeholderTextColor="#94A3B8"
+              keyboardType="number-pad"
+              maxLength={8}
+              value={otp}
+              onChangeText={setOtp}
+            />
 
-        <TouchableOpacity
-          style={styles.loginBtn}
-          disabled={submitting}
-          onPress={handleLogin}
-        >
-          {submitting ? (
-            <ActivityIndicator size="small" color="#FFF" />
-          ) : (
-            <Text style={styles.loginBtnText}>Login</Text>
-          )}
-        </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.loginBtn}
+              disabled={submitting}
+              onPress={handleVerifyOtpAndLogin}
+            >
+              {submitting ? (
+                <ActivityIndicator size="small" color="#FFF" />
+              ) : (
+                <Text style={styles.loginBtnText}>Verify OTP & Login</Text>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.secondaryBtn}
+              disabled={submitting}
+              onPress={resetOtpState}
+            >
+              <Text style={styles.secondaryBtnText}>Change Mobile Number</Text>
+            </TouchableOpacity>
+          </>
+        ) : (
+          <TouchableOpacity
+            style={styles.loginBtn}
+            disabled={submitting}
+            onPress={handleSendOtp}
+          >
+            {submitting ? (
+              <ActivityIndicator size="small" color="#FFF" />
+            ) : (
+              <Text style={styles.loginBtnText}>Send OTP</Text>
+            )}
+          </TouchableOpacity>
+        )}
+
+        {!otpSent && (
+          <TouchableOpacity onPress={() => router.push('/register' as any)} style={{ marginTop: 16 }}>
+            <Text style={styles.registerLink}>New user? Register here</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       <Modal
@@ -323,6 +464,23 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '700',
+  },
+  secondaryBtn: {
+    width: '100%',
+    paddingVertical: 10,
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  secondaryBtnText: {
+    color: '#475569',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  registerLink: {
+    textAlign: 'center',
+    color: '#0D6EFD',
+    fontSize: 14,
+    fontWeight: '600',
   },
   modalBackdrop: {
     flex: 1,
